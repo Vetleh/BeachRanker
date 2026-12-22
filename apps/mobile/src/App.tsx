@@ -110,6 +110,7 @@ export default function App() {
       <LocaleContext.Provider value={locale}>
         <AuthContext.Provider value={auth}>
           <AppDataProvider>
+            <MatchRefreshNotice />
             <NavigationContainer>
               <Tabs.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.green }}>
                 <Tabs.Screen
@@ -507,6 +508,20 @@ function InsightMetric({ label, value }: { label: string; value: number }) {
   );
 }
 
+function MatchRefreshNotice() {
+  const { matchRefreshFailed, refreshAfterMatchChange, loading } = useDataContext();
+  const { t } = useLocaleContext();
+  if (!matchRefreshFailed) return null;
+  return (
+    <SafeAreaView edges={["top"]}>
+      <Text accessibilityRole="alert" style={styles.help}>
+        {t("matchRefreshFailed")}
+      </Text>
+      <SecondaryButton label={t("retryRefresh")} disabled={loading} onPress={refreshAfterMatchChange} />
+    </SafeAreaView>
+  );
+}
+
 function MatchesNavigator() {
   const { t } = useLocaleContext();
   return (
@@ -519,7 +534,15 @@ function MatchesNavigator() {
 
 function MatchesScreen({ navigation }: NativeStackScreenProps<MatchesStackParamList, "MatchesHome">) {
   const { user, api } = useAuthContext();
-  const { matches, matchesHasMore, loadingMoreMatches, loadMoreMatches, refresh } = useDataContext();
+  const {
+    matches,
+    matchesHasMore,
+    loadingMoreMatches,
+    loadMoreMatches,
+    refreshAfterMatchChange,
+    loading,
+    matchRefreshFailed,
+  } = useDataContext();
 
   return (
     <Screen scroll={false}>
@@ -528,11 +551,11 @@ function MatchesScreen({ navigation }: NativeStackScreenProps<MatchesStackParamL
         hasMore={matchesHasMore}
         loadingMore={loadingMoreMatches}
         onLoadMore={loadMoreMatches}
-        canEdit={user?.role === "ADMIN"}
+        canEdit={user?.role === "ADMIN" && !loading && !matchRefreshFailed}
         onEdit={(match) => navigation.navigate("MatchEditor", { matchId: match.id })}
         onDelete={async (match) => {
           await api.deleteMatch(match.id);
-          await refresh();
+          await refreshAfterMatchChange();
         }}
       />
     </Screen>
@@ -559,7 +582,7 @@ function MatchEditorScreen({ route }: NativeStackScreenProps<MatchesStackParamLi
 
 function MatchForm({ editingMatch }: { editingMatch?: Match }) {
   const { api } = useAuthContext();
-  const { players, refresh } = useDataContext();
+  const { players, refreshAfterMatchChange } = useDataContext();
   const { t } = useLocaleContext();
   const navigation = useNavigation();
   const [playedAt, setPlayedAt] = useState(() => dateFromPlayedAt(editingMatch?.playedAt));
@@ -618,21 +641,24 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
       } else {
         await api.createMatch(payload);
       }
-      await refresh();
-      if (!editingMatch) {
-        setTeamAPlayerIds(["", ""]);
-        setTeamBPlayerIds(["", ""]);
-        setSets(emptySets);
-        setIsRanked(true);
-      }
-      if (navigation.canGoBack()) {
-        navigation.goBack();
-      }
     } catch (error) {
       Alert.alert(t("couldNotSaveMatch"), error instanceof Error ? error.message : t("requestFailed"));
+      return;
     } finally {
       setBusy(false);
     }
+
+    if (!editingMatch) {
+      setPlayedAt(dateFromPlayedAt());
+      setTeamAPlayerIds(["", ""]);
+      setTeamBPlayerIds(["", ""]);
+      setSets(emptySets);
+      setIsRanked(true);
+    }
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    }
+    await refreshAfterMatchChange();
   }
 
   return (

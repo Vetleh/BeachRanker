@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Alert } from "react-native";
-import type { Ranking } from "@beach-ranker/api-client";
+import type { Match, Ranking } from "@beach-ranker/api-client";
 import App from "../App";
 
 const player: Ranking = {
@@ -23,18 +23,33 @@ const rankings: Ranking[] = [
   { ...player, id: "d", name: "David", rank: 4, rating: 1480, wins: 0, losses: 3, recentDelta: 0 },
   { ...player, id: "e", name: "Carla", gender: "WOMEN" },
 ];
+const match: Match = {
+  id: "first",
+  playedAt: "2026-07-01T12:00:00Z",
+  teamA: rankings.slice(0, 2).map((member) => ({ ...member, delta: 10 })),
+  teamB: rankings.slice(2, 4).map((member) => ({ ...member, delta: -10 })),
+  winningTeam: "A",
+  sets: [{ teamAPoints: 21, teamBPoints: 18 }],
+  isRanked: true,
+  rated: true,
+  isTiebreak: false,
+  enteredBy: { id: "user-1", displayName: "Admin" },
+};
+const mockUser = { id: "user-1", role: "PLAYER" };
 const mockApi = {
   rankings: async () => ({ rankings }),
   players: async () => ({ players: rankings }),
-  matches: async () => ({ matches: [], hasMore: false }),
+  matches: jest.fn<Promise<{ matches: Match[]; hasMore: boolean }>, []>(),
   createMatch: jest.fn(),
+  updateMatch: jest.fn(),
+  deleteMatch: jest.fn(),
 };
 
 jest.mock("../features/auth/AuthProvider", () => {
   const AuthContext = jest.requireActual("react").createContext(null);
   return {
     AuthContext,
-    useAuth: () => ({ user: { role: "PLAYER" }, api: mockApi }),
+    useAuth: () => ({ user: mockUser, api: mockApi }),
     useAuthContext: () => jest.requireActual("react").useContext(AuthContext),
   };
 });
@@ -82,8 +97,13 @@ it("shows win rate and latest Elo change, distinguishing unplayed from zero", as
   ).toBeTruthy();
 });
 
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUser.role = "PLAYER";
+  mockApi.matches.mockResolvedValue({ matches: [], hasMore: false });
+});
+
 async function openMatchForm() {
-  mockApi.createMatch.mockClear();
   await render(<App />);
   await screen.findByText("Anders");
   await fireEvent.press(screen.getByText("Legg til"));
@@ -113,6 +133,45 @@ it("explains why mixed divisions cannot count and submits an unranked match", as
   expect(mockApi.createMatch).toHaveBeenCalledWith(
     expect.objectContaining({ teamAPlayerIds: ["a", "b"], teamBPlayerIds: ["c", "e"], isRanked: false }),
   );
+});
+
+it.each([
+  { action: "create", mutation: mockApi.createMatch, button: "Lagre kamp" },
+  { action: "edit", mutation: mockApi.updateMatch, button: "Lagre korrigering" },
+  { action: "delete", mutation: mockApi.deleteMatch, button: "Slett" },
+])("retries only refresh after a successful $action", async ({ action, mutation, button }) => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    if (action === "create") {
+      await selectMixedTeams();
+      await enterSetScores();
+    } else {
+      mockUser.role = "ADMIN";
+      mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: false });
+      await render(<App />);
+      await screen.findByText("Anders");
+      await fireEvent.press(screen.getByText("Kamper"));
+      if (action === "edit") await fireEvent.press(screen.getByText("Rediger"));
+    }
+    mockApi.matches.mockRejectedValueOnce(new Error("offline"));
+    await fireEvent.press(screen.getByText(button));
+    expect(mutation).toHaveBeenCalledTimes(1);
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Endringen er lagret/);
+    expect(screen.queryByText("Lagre korrigering")).toBeNull();
+    expect(screen.queryByText("Slett")).toBeNull();
+    await fireEvent.press(screen.getByText("Oppdater på nytt"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mockApi.matches).toHaveBeenCalledTimes(3);
+    expect(mutation).toHaveBeenCalledTimes(1);
+    if (action === "create") {
+      await fireEvent.press(screen.getByText("Legg til"));
+      expect(screen.getAllByText("Velg spiller")).toHaveLength(4);
+      expect(screen.getAllByDisplayValue("")).toHaveLength(4);
+    }
+  } finally {
+    alert.mockRestore();
+  }
 });
 
 it("restores the ranking switch when the teams return to a single division", async () => {

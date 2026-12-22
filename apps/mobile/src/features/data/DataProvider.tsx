@@ -13,6 +13,8 @@ export type DataState = {
   loading: boolean;
   loadingMoreMatches: boolean;
   refresh: () => Promise<void>;
+  refreshAfterMatchChange: () => Promise<void>;
+  matchRefreshFailed: boolean;
   loadMoreMatches: () => Promise<void>;
 };
 
@@ -27,6 +29,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [matchesHasMore, setMatchesHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMoreMatches, setLoadingMoreMatches] = useState(false);
+  const [matchRefreshFailed, setMatchRefreshFailed] = useState(false);
   const loadingMoreRef = useRef(false);
 
   const refresh = useCallback(
@@ -47,6 +50,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         setRankings(rankingsResult.rankings);
         setMatches(matchesResult.matches);
         setMatchesHasMore(matchesResult.hasMore);
+        setMatchRefreshFailed(false);
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -55,6 +59,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [api],
   );
+
+  async function refreshAfterMatchChange() {
+    try {
+      await refresh();
+    } catch {
+      setMatchRefreshFailed(true);
+    }
+  }
 
   const loadMoreMatches = useCallback(async () => {
     if (loadingMoreRef.current) {
@@ -87,7 +99,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   return (
     <DataContext.Provider
-      value={{ players, rankings, matches, matchesHasMore, loading, loadingMoreMatches, refresh, loadMoreMatches }}
+      value={{
+        players,
+        rankings,
+        matches,
+        matchesHasMore,
+        loading,
+        loadingMoreMatches,
+        refresh,
+        refreshAfterMatchChange,
+        matchRefreshFailed,
+        loadMoreMatches,
+      }}
     >
       {children}
     </DataContext.Provider>
