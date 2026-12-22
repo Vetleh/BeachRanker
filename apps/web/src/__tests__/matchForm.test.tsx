@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { api } from "../api";
@@ -133,6 +133,95 @@ describe("match player selection", () => {
     expect(table.getAllByRole("row")[1]).toHaveTextContent("Bob Berg");
   });
 
+  it("restarts history at zero, cancels stale pages and never loads an invalid date range", async () => {
+    window.history.pushState(null, "", "/matches");
+    const match = {
+      id: "older",
+      playedAt: "2026-05-01T12:00:00Z",
+      winningTeam: "A" as const,
+      rated: true,
+      isRanked: true,
+      isTiebreak: false,
+      teamA: [{ id: "bob", name: "Bob Berg", delta: 16 }],
+      teamB: [{ id: "dan", name: "Dan Dune", delta: -16 }],
+      sets: [],
+      enteredBy: { id: "1", displayName: "Admin" },
+    };
+    const apiMatches = vi.mocked(api.matches);
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    apiMatches.mockImplementation(async (_, page) => {
+      if (page?.offset) {
+        await delayed;
+        return { matches: [{ ...match, id: "late", rated: false }], hasMore: false };
+      }
+      return page?.search === "Bob" ? { matches: [match], hasMore: true } : { matches: [], hasMore: false };
+    });
+    render(<App />);
+    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "Bob" } });
+    expect(await screen.findByText("Bob Berg")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(apiMatches).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ offset: 1, search: "Bob" }),
+      expect.anything(),
+    );
+    const signal = apiMatches.mock.calls.at(-1)?.[2]?.signal;
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-05-01" } });
+    expect(signal?.aborted).toBe(true);
+    const count = apiMatches.mock.calls.length;
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-04-30" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/end date/);
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+    expect(apiMatches).toHaveBeenCalledTimes(count);
+    fireEvent.change(screen.getByLabelText("Rating status"), { target: { value: "rated" } });
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-05-01" } });
+    await screen.findByText("Bob Berg");
+    expect(apiMatches).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({
+        offset: 0,
+        search: "Bob",
+        fromDate: "2026-05-01",
+        toDate: "2026-05-01",
+        rating: "rated",
+      }),
+      expect.anything(),
+    );
+    await act(async () => release());
+    expect(screen.queryByText("Unrated", { selector: "span" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "absent" } });
+    expect(await screen.findByText("No matches match your filters.")).toBeInTheDocument();
+  });
+
+  it("retries the current filter without letting a late first page overwrite it", async () => {
+    window.history.pushState(null, "", "/matches");
+    render(<App />);
+    const input = await screen.findByRole("searchbox");
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(api.matches)
+      .mockImplementationOnce(async () => {
+        await delayed;
+        return { matches: [], hasMore: true };
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    fireEvent.change(input, { target: { value: "a" } });
+    const signal = vi.mocked(api.matches).mock.calls.at(-1)?.[2]?.signal;
+    fireEvent.change(input, { target: { value: "ab" } });
+    expect(signal?.aborted).toBe(true);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load matches");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(api.matches).toHaveBeenLastCalledWith(undefined, { search: "ab", limit: 200, offset: 0 }, expect.anything());
+    await act(async () => release());
+    expect(await screen.findByText("No matches match your filters.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
   it("opens my stats, shows a first rating change and pages through my profile results", async () => {
     const row = { ...players[1], rank: 1, rating: 1516, matchesPlayed: 1, wins: 1, losses: 0, recentDelta: 16 };
     vi.mocked(api.rankings).mockResolvedValue({ viewerPlayerId: row.id, rankings: [row] });
@@ -171,14 +260,23 @@ describe("match player selection", () => {
     expect(await screen.findByText("Unrated", { selector: "span" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Rating status"), { target: { value: "rated" } });
+    await waitFor(() =>
+      expect(api.matches).toHaveBeenLastCalledWith(
+        row.id,
+        expect.objectContaining({ offset: 0, rating: "rated" }),
+        expect.anything(),
+      ),
+    );
     expect(screen.queryByText("Unrated", { selector: "span" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(screen.getByText("Unrated", { selector: "span" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Unrated", { selector: "span" })).toBeInTheDocument();
+    expect(api.matches).toHaveBeenLastCalledWith(row.id, { limit: 200, offset: 1 }, expect.anything());
   });
 
-  it("keeps a corrected match in replay order and distinguishes a saved change from a failed refresh", async () => {
+  function morningMatch() {
     const members = players.map(({ id, name }) => ({ id, name, delta: 0 }));
-    const match = {
+    return {
       id: "morning",
       playedAt: "2026-07-01T08:00:00.000Z",
       winningTeam: "A" as const,
@@ -190,6 +288,26 @@ describe("match player selection", () => {
       isTiebreak: false,
       enteredBy: { id: "user-1", displayName: "Admin" },
     };
+  }
+
+  it("opens the latest result shown by search rather than a stale correction", async () => {
+    const match = morningMatch();
+    vi.mocked(api.matches)
+      .mockResolvedValueOnce({ matches: [match], hasMore: false })
+      .mockResolvedValue({
+        matches: [{ ...match, sets: [{ teamAPoints: 21, teamBPoints: 17 }] }],
+        hasMore: false,
+      });
+    window.history.pushState(null, "", "/matches");
+    render(<App />);
+    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "Bob" } });
+    await screen.findByText("Matching results: 1");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect((await screen.findByLabelText<HTMLInputElement>("Set 1 Team B points")).value).toBe("17");
+  });
+
+  it("keeps a corrected match in replay order and distinguishes a saved change from a failed refresh", async () => {
+    const match = morningMatch();
     vi.mocked(api.matches).mockResolvedValue({ matches: [match], hasMore: false });
     window.history.pushState(null, "", "/matches/morning/edit");
     render(<App />);

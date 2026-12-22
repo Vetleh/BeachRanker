@@ -16,7 +16,7 @@ import {
 import type { D1Database } from "./env";
 import { calculateElo, STARTING_RATING } from "./elo";
 import { ApiError } from "./http";
-import type { MatchInput, TeamSide, MatchRow, MatchSet, PlayerGender, RatingSnapshot } from "./types";
+import type { MatchInput, TeamSide, MatchPageQuery, MatchRow, MatchSet, PlayerGender, RatingSnapshot } from "./types";
 
 export async function recalculateRatings(db: D1Database) {
   const [matches, players] = await Promise.all([listMatches(db), listPlayers(db)]);
@@ -261,6 +261,15 @@ export async function formatMatch(db: D1Database, match: MatchRow) {
 }
 
 async function formatMatches(db: D1Database, matches: MatchRow[]) {
+  // D1 permits 100 bound parameters per query; each lookup binds one per match.
+  const batches = [];
+  for (let i = 0; i < matches.length; i += 100) {
+    batches.push(formatMatchBatch(db, matches.slice(i, i + 100)));
+  }
+  return (await Promise.all(batches)).flat();
+}
+
+async function formatMatchBatch(db: D1Database, matches: MatchRow[]) {
   const matchIds = matches.map((match) => match.id);
   const [sets, snapshots] = await Promise.all([listSetsForMatches(db, matchIds), snapshotsForMatches(db, matchIds)]);
   const setsByMatch = new Map<string, MatchSetRow[]>();
@@ -307,16 +316,12 @@ function formatMatchData(match: MatchRow, sets: MatchSetRow[], snapshots: Rating
   };
 }
 
-export async function getMatches(db: D1Database, page: { limit: number; offset: number }) {
-  const rows = await listMatches(db, undefined, { limit: page.limit + 1, offset: page.offset });
-  return {
-    matches: await formatMatches(db, rows.slice(0, page.limit)),
-    hasMore: rows.length > page.limit,
-  };
+export async function getMatchesForPlayer(db: D1Database, playerId: string, page: MatchPageQuery) {
+  return getMatches(db, page, playerId);
 }
 
-export async function getMatchesForPlayer(db: D1Database, playerId: string, page: { limit: number; offset: number }) {
-  const rows = await listMatches(db, playerId, { limit: page.limit + 1, offset: page.offset });
+export async function getMatches(db: D1Database, page: MatchPageQuery, playerId?: string) {
+  const rows = await listMatches(db, playerId, { ...page, limit: page.limit + 1 });
   return {
     matches: await formatMatches(db, rows.slice(0, page.limit)),
     hasMore: rows.length > page.limit,

@@ -102,7 +102,7 @@ export function useAppData(onError: (message: string) => void) {
   const loadProfileMatches = useCallback(
     (playerId: string, fallbackMessage: string) => {
       const controller = new AbortController();
-      resetProfile();
+      resetProfile(undefined, playerId);
       setProfileLoading(true);
 
       api
@@ -167,10 +167,7 @@ export function useAppData(onError: (message: string) => void) {
     players,
     rankings,
     viewerPlayerId,
-    matches: history.matches,
-    matchesHasMore: history.hasMore,
-    loadingMoreMatches: history.loadingMore,
-    loadMoreMatches: history.loadMore,
+    history,
     profile,
     profileLoading,
     profileInsights,
@@ -183,51 +180,95 @@ export function useAppData(onError: (message: string) => void) {
 }
 
 type MatchPage = { matches: Match[]; hasMore: boolean };
+type MatchFilters = { search?: string; fromDate?: string; toDate?: string; rating?: "rated" | "unrated" };
+const emptyPage: MatchPage = { matches: [], hasMore: false };
 
 function useMatchPages() {
-  const [page, setPage] = useState<MatchPage & { playerId?: string }>({ matches: [], hasMore: false });
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState<MatchPage>(emptyPage);
+  const [playerId, setPlayerId] = useState<string>();
+  const [filters, setFilters] = useState<MatchFilters>({});
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Match entry and correction must still see previously loaded results when filtering.
+  const [knownMatches, setKnownMatches] = useState<Match[]>([]);
   const pending = useRef<AbortController | null>(null);
 
-  const reset = useCallback((first: MatchPage = { matches: [], hasMore: false }, playerId?: string) => {
+  const reset = useCallback((first: MatchPage = emptyPage, playerId?: string) => {
     pending.current?.abort();
     pending.current = null;
-    setLoadingMore(false);
-    setPage({ ...first, playerId });
+    setLoading(false);
+    setFailed(false);
+    setFilters({});
+    setPlayerId(playerId);
+    setPage(first);
+    setKnownMatches(first.matches);
   }, []);
 
   useEffect(() => () => pending.current?.abort(), []);
 
-  async function loadMore() {
-    if (pending.current || !page.hasMore) return;
+  async function load(next: MatchFilters, current: MatchPage) {
     const controller = new AbortController();
     pending.current = controller;
-    setLoadingMore(true);
+    setLoading(true);
+    setFailed(false);
     try {
       const result = await api.matches(
-        page.playerId,
-        { limit: 200, offset: page.matches.length },
+        playerId,
+        { ...next, limit: 200, offset: current.matches.length },
         { signal: controller.signal },
       );
       if (!controller.signal.aborted) {
-        setPage({ ...page, matches: mergeMatches(page.matches, result.matches), hasMore: result.hasMore });
+        setPage({ matches: mergeMatches(current.matches, result.matches), hasMore: result.hasMore });
+        setKnownMatches((known) => mergeMatches(known, result.matches));
       }
-    } catch (err) {
-      if (!controller.signal.aborted) throw err;
+    } catch {
+      if (!controller.signal.aborted) setFailed(true);
     } finally {
       if (pending.current === controller) {
         pending.current = null;
-        setLoadingMore(false);
+        setLoading(false);
       }
     }
   }
 
-  return { ...page, loadingMore, loadMore, reset };
+  function changeFilters(next: MatchFilters) {
+    pending.current?.abort();
+    pending.current = null;
+    setPage(emptyPage);
+    setFilters(next);
+    setFailed(false);
+    if (invalidRange(next)) {
+      setLoading(false);
+      return;
+    }
+    void load(next, emptyPage);
+  }
+
+  function loadMore() {
+    if (!pending.current && (page.hasMore || failed)) void load(filters, page);
+  }
+
+  return {
+    ...page,
+    knownMatches,
+    filters,
+    changeFilters,
+    invalidRange: invalidRange(filters),
+    loading,
+    failed,
+    loadMore,
+    reset,
+  };
+}
+
+function invalidRange({ fromDate, toDate }: MatchFilters) {
+  return Boolean(fromDate && toDate && fromDate > toDate);
 }
 
 function mergeMatches(current: Match[], next: Match[]) {
-  const existing = new Set(current.map((match) => match.id));
-  return [...current, ...next.filter((match) => !existing.has(match.id))];
+  const byId = new Map(current.map((match) => [match.id, match]));
+  for (const match of next) byId.set(match.id, match);
+  return [...byId.values()];
 }
 
 function isAbortError(error: unknown) {

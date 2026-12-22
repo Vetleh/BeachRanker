@@ -68,7 +68,7 @@
     "playerMatchesSubtitle": "{count} matches played",
     "loading": "Loading matches...",
     "winner": "Winner",
-    "filtered": "Showing {shown} of {count} loaded matches",
+    "filtered": "Matching results: {count}",
     "loaded": "{count} matches loaded",
     "invalidRange": "The end date must be on or after the start date.",
     "onePlayed": "1 match played",
@@ -95,7 +95,7 @@
   },
   "filters": {
     "searchPlayers": "Find a player",
-    "searchMatches": "Search matches",
+    "searchMatches": "Search by player name",
     "sortBy": "Sort by",
     "rank": "Rank",
     "rating": "Rating",
@@ -191,6 +191,7 @@
     "createUserButton": "Create user"
   },
   "errors": {
+    "loadMatches": "Could not load matches. Try again.",
     "loadProfile": "Could not load player profile",
     "requestFailed": "Request failed",
     "loadMatch": "Match unavailable.",

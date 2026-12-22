@@ -125,13 +125,24 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
       request<{ rankings: Ranking[]; viewerPlayerId?: string | null }>("/api/rankings", requestOptions),
     matches: (
       playerId?: string,
-      page?: { limit?: number; offset?: number },
+      page?: {
+        limit?: number;
+        offset?: number;
+        search?: string;
+        fromDate?: string;
+        toDate?: string;
+        rating?: "rated" | "unrated";
+      },
       requestOptions: ApiRequestOptions = {},
     ) => {
       const query = new URLSearchParams();
       if (playerId) query.set("playerId", playerId);
       if (page?.limit !== undefined) query.set("limit", String(page.limit));
       if (page?.offset !== undefined) query.set("offset", String(page.offset));
+      if (page?.search?.trim()) query.set("search", page.search.trim());
+      if (page?.fromDate) query.set("fromDate", page.fromDate);
+      if (page?.toDate) query.set("toDate", page.toDate);
+      if (page?.rating) query.set("rating", page.rating);
       const queryString = query.toString();
       return request<{ matches: Match[]; hasMore: boolean }>(
         `/api/matches${queryString ? `?${queryString}` : ""}`,

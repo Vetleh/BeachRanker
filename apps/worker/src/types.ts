@@ -42,6 +42,15 @@ export type MatchInput = {
   idempotencyKey?: string;
 };
 
+export type MatchPageQuery = {
+  limit: number;
+  offset: number;
+  search?: string;
+  fromDate?: string;
+  toDate?: string;
+  rating?: "rated" | "unrated";
+};
+
 export type MatchRow = {
   createdAt: string;
   id: string;

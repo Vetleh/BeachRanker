@@ -24,6 +24,7 @@ import {
   revokeUserSessions,
 } from "./db";
 import type { Env } from "./env";
+import type { MatchPageQuery } from "./types";
 import { ApiError, json, noContent, readJson, requireString } from "./http";
 import { assertLoginAllowed, clearLoginAttempts, loginAttemptKey, recordFailedLogin } from "./loginLimiter";
 import { withRatingWriteLock } from "./ratingWriteLock";
@@ -225,13 +226,37 @@ async function matches({ request, env }: RouteContext) {
   return json(await getMatchesForPlayer(env.DB, player.id, page));
 }
 
-function parseMatchPage(url: URL) {
+function parseMatchPage(url: URL): MatchPageQuery {
   const limit = parsePositiveInteger(url.searchParams.get("limit"), 200);
   const offset = parseNonNegativeInteger(url.searchParams.get("offset"), 0);
   if (limit > 200) {
     throw new ApiError(400, "limit cannot exceed 200");
   }
-  return { limit, offset };
+  const search = url.searchParams.get("search")?.trim();
+  const fromDate = parseFilterDate(url, "fromDate");
+  const toDate = parseFilterDate(url, "toDate");
+  if (fromDate && toDate && fromDate > toDate) {
+    throw new ApiError(400, "toDate must not precede fromDate");
+  }
+  const rating = url.searchParams.get("rating") ?? undefined;
+  if (rating !== undefined && rating !== "rated" && rating !== "unrated") {
+    throw new ApiError(400, "rating must be rated or unrated");
+  }
+  return { limit, offset, search, fromDate, toDate, rating };
+}
+
+function parseFilterDate(url: URL, key: string) {
+  const value = url.searchParams.get(key);
+  if (value === null) return undefined;
+  const date = new Date(value);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    !Number.isFinite(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
+  ) {
+    throw new ApiError(400, `${key} must be a valid YYYY-MM-DD date`);
+  }
+  return value;
 }
 
 function parsePositiveInteger(value: string | null, fallback: number) {

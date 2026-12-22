@@ -68,7 +68,7 @@
     "playerMatchesSubtitle": "{count} spilte kamper",
     "loading": "Laster kamper...",
     "winner": "Vinner",
-    "filtered": "Viser {shown} av {count} innlastede kamper",
+    "filtered": "Antall treff: {count}",
     "loaded": "{count} kamper lastet inn",
     "invalidRange": "Sluttdato må være på eller etter startdato.",
     "onePlayed": "1 spilt kamp",
@@ -95,7 +95,7 @@
   },
   "filters": {
     "searchPlayers": "Søk etter spiller",
-    "searchMatches": "Søk i kamper",
+    "searchMatches": "Søk etter spillernavn",
     "sortBy": "Sorter etter",
     "rank": "Plassering",
     "rating": "Rating",
@@ -192,6 +192,7 @@
     "createUserButton": "Opprett bruker"
   },
   "errors": {
+    "loadMatches": "Kunne ikke laste kamper. Prøv igjen.",
     "loadProfile": "Kunne ikke laste spillerprofil",
     "requestFailed": "Forespørselen feilet",
     "loadMatch": "Kampen er ikke tilgjengelig.",

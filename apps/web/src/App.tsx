@@ -37,10 +37,7 @@ export function App() {
     players,
     rankings,
     viewerPlayerId,
-    matches,
-    matchesHasMore,
-    loadingMoreMatches,
-    loadMoreMatches,
+    history,
     profile,
     profileLoading,
     profileInsights,
@@ -50,6 +47,7 @@ export function App() {
     loadProfileMatches,
     loadProfileInsights,
   } = useAppData(showError);
+  const { matches, knownMatches } = history;
   const t = (path: TranslationPath, values?: Record<string, string | number>) => translate(language, path, values);
   const activeTab = getActiveTab(route);
   const profilePlayerId = route.name === "player" ? route.playerId : "";
@@ -66,7 +64,7 @@ export function App() {
     document.documentElement.lang = language === "no" ? "nb" : "en";
   }, [language]);
   const editingMatch =
-    route.name === "editMatch" ? (matches.find((match) => match.id === route.matchId) ?? null) : null;
+    route.name === "editMatch" ? (knownMatches.find((match) => match.id === route.matchId) ?? null) : null;
 
   function changeLanguage(nextLanguage: Language) {
     setLanguage(nextLanguage);
@@ -210,7 +208,7 @@ export function App() {
         )}
         {route.name === "matches" && (
           <MatchesView
-            matches={matches}
+            history={history}
             title={showAllMatches ? t("matches.historyTitle") : t("matches.myTitle")}
             subtitle={
               showAllMatches
@@ -224,9 +222,6 @@ export function App() {
               await api.deleteMatch(matchId);
               await refreshAfterChange();
             }}
-            hasMore={matchesHasMore}
-            loadingMore={loadingMoreMatches}
-            onLoadMore={loadMoreMatches}
           />
         )}
         {route.name === "player" &&
@@ -266,7 +261,7 @@ export function App() {
               userId={user.id}
               players={players}
               viewerPlayerId={viewerPlayerId}
-              existingMatches={matches}
+              existingMatches={knownMatches}
               editingMatch={editingMatch}
               t={t}
               onCancelEdit={() => navigate("/matches")}
@@ -479,48 +474,27 @@ function LoginScreen({
 }
 
 function MatchesView({
-  matches,
+  history,
   title,
   subtitle,
   canEdit,
   t,
   onEdit,
   onDelete,
-  hasMore,
-  loadingMore,
-  onLoadMore,
 }: {
-  matches: Match[];
+  history: ReturnType<typeof useAppData>["history"];
   title?: string;
   subtitle?: string;
   canEdit: boolean;
   t: Translator;
   onEdit: (match: Match) => void;
   onDelete: (matchId: string) => Promise<void>;
-  hasMore?: boolean;
-  loadingMore?: boolean;
-  onLoadMore?: () => Promise<void>;
 }) {
   const [busyMatchId, setBusyMatchId] = useState("");
-  const [search, setSearch] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [ratingFilter, setRatingFilter] = useState<"all" | "rated" | "unrated">("all");
+  const { matches, hasMore, filters, changeFilters, loading, failed, invalidRange, loadMore } = history;
+  const { search = "", fromDate = "", toDate = "", rating } = filters;
   const [actionError, setActionError] = useState("");
-  const filtered = Boolean(search.trim() || fromDate || toDate || ratingFilter !== "all");
-  const invalidRange = Boolean(fromDate && toDate && fromDate > toDate);
-  const visibleMatches = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    return matches.filter((match) => {
-      const matchDate = match.playedAt.slice(0, 10);
-      const players = [...match.teamA, ...match.teamB].map((player) => player.name.toLowerCase());
-      const matchesSearch = !normalizedSearch || players.some((name) => name.includes(normalizedSearch));
-      const matchesFrom = !fromDate || matchDate >= fromDate;
-      const matchesTo = !toDate || matchDate <= toDate;
-      const matchesRating = ratingFilter === "all" || (ratingFilter === "rated" ? match.rated : !match.rated);
-      return matchesSearch && matchesFrom && matchesTo && matchesRating;
-    });
-  }, [fromDate, matches, ratingFilter, search, toDate]);
+  const filtered = Boolean(search.trim() || fromDate || toDate || rating);
 
   return (
     <section className="surface match-list">
@@ -528,23 +502,19 @@ function MatchesView({
         <div>
           <h2>{title ?? t("matches.historyTitle")}</h2>
           <p role="status">
-            {filtered
-              ? t("matches.filtered", { shown: visibleMatches.length, count: matches.length })
-              : hasMore
-                ? t("matches.loaded", { count: matches.length })
-                : subtitle}
+            {loading
+              ? t("matches.loading")
+              : invalidRange || failed
+                ? null
+                : hasMore
+                  ? t("matches.loaded", { count: matches.length })
+                  : filtered
+                    ? t("matches.filtered", { count: matches.length })
+                    : subtitle}
           </p>
         </div>
         {filtered && (
-          <button
-            type="button"
-            onClick={() => {
-              setSearch("");
-              setFromDate("");
-              setToDate("");
-              setRatingFilter("all");
-            }}
-          >
+          <button type="button" onClick={() => changeFilters({})}>
             {t("filters.clear")}
           </button>
         )}
@@ -552,21 +522,35 @@ function MatchesView({
       <div className="filter-bar match-filters">
         <label>
           {t("filters.searchMatches")}
-          <input value={search} onChange={(event) => setSearch(event.target.value)} type="search" />
+          <input
+            value={search}
+            onChange={(event) => changeFilters({ ...filters, search: event.target.value })}
+            type="search"
+          />
         </label>
         <label>
           {t("filters.from")}
-          <input value={fromDate} onChange={(event) => setFromDate(event.target.value)} type="date" />
+          <input
+            value={fromDate}
+            onChange={(event) => changeFilters({ ...filters, fromDate: event.target.value })}
+            type="date"
+          />
         </label>
         <label>
           {t("filters.to")}
-          <input value={toDate} onChange={(event) => setToDate(event.target.value)} type="date" />
+          <input
+            value={toDate}
+            onChange={(event) => changeFilters({ ...filters, toDate: event.target.value })}
+            type="date"
+          />
         </label>
         <label className="rating-filter">
           {t("filters.ratingStatus")}
           <select
-            value={ratingFilter}
-            onChange={(event) => setRatingFilter(event.target.value as typeof ratingFilter)}
+            value={rating ?? "all"}
+            onChange={({ target: { value } }) =>
+              changeFilters({ ...filters, rating: value === "rated" || value === "unrated" ? value : undefined })
+            }
             aria-label={t("filters.ratingStatus")}
           >
             <option value="all">{t("filters.all")}</option>
@@ -585,10 +569,15 @@ function MatchesView({
           {t("matches.invalidRange")}
         </p>
       )}
-      {!invalidRange && visibleMatches.length === 0 && (
-        <p className="empty-state">{matches.length === 0 ? t("matches.empty") : t("filters.noMatches")}</p>
+      {failed && (
+        <p role="alert" className="form-error">
+          {t(hasMore ? "errors.loadMore" : "errors.loadMatches")}
+        </p>
       )}
-      {visibleMatches.map((match) => (
+      {!invalidRange && !loading && !failed && matches.length === 0 && (
+        <p className="empty-state">{filtered ? t("filters.noMatches") : t("matches.empty")}</p>
+      )}
+      {matches.map((match) => (
         <article className="match-card" key={match.id}>
           <div className="match-meta">
             <span>{new Date(match.playedAt).toLocaleDateString(undefined, { timeZone: "UTC" })}</span>
@@ -631,17 +620,9 @@ function MatchesView({
           </div>
         </article>
       ))}
-      {hasMore && onLoadMore && (
-        <button
-          className="secondary-button"
-          type="button"
-          disabled={loadingMore}
-          onClick={() => {
-            setActionError("");
-            void onLoadMore().catch(() => setActionError(t("errors.loadMore")));
-          }}
-        >
-          {loadingMore ? t("matches.loadingMore") : t("matches.loadMore")}
+      {(hasMore || failed) && (
+        <button className="secondary-button" type="button" disabled={loading} onClick={loadMore}>
+          {failed ? t("errors.retry") : loading ? t("matches.loadingMore") : t("matches.loadMore")}
         </button>
       )}
     </section>
@@ -696,10 +677,7 @@ function PlayerProfileView({
         </section>
       ) : (
         <MatchesView
-          matches={profile.matches}
-          hasMore={profile.hasMore}
-          loadingMore={profile.loadingMore}
-          onLoadMore={profile.loadMore}
+          history={profile}
           title={t("matches.playerMatchesTitle", { name: player.name })}
           subtitle={t(profile.matches.length === 1 ? "matches.onePlayed" : "matches.playerMatchesSubtitle", {
             count: profile.matches.length,

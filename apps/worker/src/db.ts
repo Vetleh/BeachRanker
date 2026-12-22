@@ -2,7 +2,16 @@ import { base64UrlEncode, createId, nowIso } from "./crypto";
 import type { D1Database, D1PreparedStatement } from "./env";
 import { STARTING_RATING } from "./elo";
 import { ApiError } from "./http";
-import type { MatchInput, MatchRow, MatchSet, Player, PlayerGender, RatingSnapshot, User } from "./types";
+import type {
+  MatchInput,
+  MatchPageQuery,
+  MatchRow,
+  MatchSet,
+  Player,
+  PlayerGender,
+  RatingSnapshot,
+  User,
+} from "./types";
 
 export async function findUserByEmail(db: D1Database, email: string) {
   return db
@@ -281,6 +290,51 @@ export async function listAuditLog(db: D1Database) {
   return results;
 }
 
+export async function listMatches(db: D1Database, playerId?: string, page?: MatchPageQuery) {
+  const conditions: string[] = [];
+  const bindValues: (string | number)[] = [];
+  if (playerId) {
+    conditions.push("? IN (m.teamAPlayer1Id, m.teamAPlayer2Id, m.teamBPlayer1Id, m.teamBPlayer2Id)");
+    bindValues.push(playerId);
+  }
+  if (page?.search) {
+    // SQLite lower() only folds ASCII. Match the roster in JS, not the paginated history.
+    const term = page.search.toLowerCase();
+    const ids = (await listPlayers(db))
+      .filter((player) => player.name.toLowerCase().includes(term))
+      .map((player) => player.id);
+    if (!ids.length) return [];
+    conditions.push(`EXISTS (SELECT 1 FROM json_each(?) WHERE value IN
+      (m.teamAPlayer1Id, m.teamAPlayer2Id, m.teamBPlayer1Id, m.teamBPlayer2Id))`);
+    bindValues.push(JSON.stringify(ids));
+  }
+  if (page?.fromDate) {
+    conditions.push("m.playedAt >= ?");
+    bindValues.push(page.fromDate);
+  }
+  if (page?.toDate) {
+    conditions.push("substr(m.playedAt, 1, 10) <= ?");
+    bindValues.push(page.toDate);
+  }
+  if (page?.rating) {
+    // Mirror isRatedMatch: mixed divisions are never rated, even with the flag set.
+    conditions.push(
+      "(m.isRanked <> 0 AND p1.gender = p2.gender AND p1.gender = p3.gender AND p1.gender = p4.gender) = ?",
+    );
+    bindValues.push(page.rating === "rated" ? 1 : 0);
+  }
+  const pagination = page ? " LIMIT ? OFFSET ?" : "";
+  const statement = db.prepare(
+    `${matchSelect}
+      ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
+      ORDER BY m.playedAt DESC, m.createdAt DESC, m.id DESC${pagination}`,
+  );
+  if (page) bindValues.push(page.limit, page.offset);
+  const { results } =
+    bindValues.length > 0 ? await statement.bind(...bindValues).all<MatchRow>() : await statement.all<MatchRow>();
+  return results;
+}
+
 const matchSelect = `SELECT
         m.id,
         m.playedAt,
@@ -342,33 +396,6 @@ export function clearReplayWindow(db: D1Database, start: OrderKey) {
       "DELETE FROM rating_snapshots WHERE matchId IN (SELECT id FROM matches WHERE (playedAt,createdAt,id) >= (?,?,?))",
     )
     .bind(start.playedAt, start.createdAt, start.id);
-}
-
-export async function listMatches(db: D1Database, playerId?: string, page?: { limit: number; offset: number }) {
-  const playerFilter = playerId
-    ? `WHERE ? IN (
-        m.teamAPlayer1Id,
-        m.teamAPlayer2Id,
-        m.teamBPlayer1Id,
-        m.teamBPlayer2Id
-      )`
-    : "";
-  const pagination = page ? " LIMIT ? OFFSET ?" : "";
-  const statement = db.prepare(
-    `${matchSelect}
-      ${playerFilter}
-      ORDER BY m.playedAt DESC, m.createdAt DESC, m.id DESC${pagination}`,
-  );
-  const bindValues = page
-    ? playerId
-      ? [playerId, page.limit, page.offset]
-      : [page.limit, page.offset]
-    : playerId
-      ? [playerId]
-      : [];
-  const { results } =
-    bindValues.length > 0 ? await statement.bind(...bindValues).all<MatchRow>() : await statement.all<MatchRow>();
-  return results;
 }
 
 export async function listSets(db: D1Database, matchId: string) {
