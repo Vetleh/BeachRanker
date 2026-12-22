@@ -376,6 +376,30 @@ it.each([
   }
 });
 
+it("keeps manual teams for a rematch and saves rotated partners only after new scores", async () => {
+  await selectMixedTeams();
+  await enterSetScores();
+  expect(screen.queryByText("Bytt partnere")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Lagre og behold lagene" }));
+  expect(screen.getAllByDisplayValue("")).toHaveLength(4);
+  expect(screen.queryByText("Velg spiller")).toBeNull();
+  for (const player of ["Anders", "Bjørn", "Carl", "Carla"]) expect(screen.getByText(player)).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Bytt partnere" }));
+  expect(mockApi.createMatch).toHaveBeenCalledTimes(1);
+  expect(mockApi.createMatch.mock.calls[0][0]).toMatchObject({
+    teamAPlayerIds: ["a", "b"],
+    teamBPlayerIds: ["c", "e"],
+  });
+  await enterSetScores();
+  await fireEvent.press(screen.getByText("Lagre kamp"));
+  expect(mockApi.createMatch).toHaveBeenCalledTimes(2);
+  expect(mockApi.createMatch.mock.calls[1][0]).toMatchObject({
+    teamAPlayerIds: ["a", "c"],
+    teamBPlayerIds: ["e", "b"],
+    isRanked: false,
+  });
+});
+
 it("restores the ranking switch when the teams return to a single division", async () => {
   await selectMixedTeams();
   await fireEvent.press(screen.getByText("Carla"));

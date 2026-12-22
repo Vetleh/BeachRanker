@@ -5,10 +5,20 @@ import {
   findTiedSetNumber,
   formatScore,
   hasUniquePlayers,
+  rotatePartners,
   validateMatchSets,
 } from "./matchRules.js";
 
 describe("domain rules", () => {
+  it("rotates the other three players around the first without changing the source lineup", () => {
+    const lineup = ["a", "b", "c", "d"];
+    expect(rotatePartners(lineup)).toEqual({ teamAPlayerIds: ["a", "c"], teamBPlayerIds: ["d", "b"] });
+    expect(lineup).toEqual(["a", "b", "c", "d"]);
+    expect(rotatePartners(["a", "b", "", "d"])).toBeNull();
+    expect(rotatePartners(["a", "b", "b", "d"])).toBeNull();
+    expect(rotatePartners(["a", "b", "c"])).toBeNull();
+  });
+
   it("calculates Elo updates for a normal match", () => {
     expect(
       calculateEloUpdate({

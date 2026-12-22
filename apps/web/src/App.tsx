@@ -9,7 +9,7 @@ import type { Match, Player, PlayerGender, PlayerInsights, Ranking, Role, User }
 import { RankingsView, type RankingFilters } from "./features/rankings/RankingsView";
 import { useAppData } from "./useAppData";
 import { createMatchSubmitter, SubmissionStorageError } from "@beach-ranker/api-client";
-import { hasSameDayLineup, INITIAL_RATING_OPTIONS, validateMatchSets } from "@beach-ranker/domain";
+import { hasSameDayLineup, INITIAL_RATING_OPTIONS, rotatePartners, validateMatchSets } from "@beach-ranker/domain";
 import { QuickLog } from "./features/matches/QuickLog";
 import {
   emptySets,
@@ -867,6 +867,10 @@ function MatchForm({
   const countsForRanking = isRanked && !mixed;
   const winner = numericSets && !validateMatchSets(numericSets, countsForRanking) ? deriveWinner(numericSets) : null;
   const duplicateMatch = hasSameDayLineup(existingMatches, playedAt, selectedPlayerIds, editingMatch?.id);
+  const rotation =
+    !editingMatch && sets.every((set) => set.teamAPoints === "" && set.teamBPoints === "")
+      ? rotatePartners(selectedPlayerIds)
+      : null;
 
   function setPlayer(team: "A" | "B", index: number, playerId: string) {
     if (playerId && selectedPlayerIds.includes(playerId)) {
@@ -928,8 +932,8 @@ function MatchForm({
         await submitNewMatch(userId, payload, api.createMatch);
       }
       if (!editingMatch && addAnother) {
-        setTeamAPlayerIds(["", ""]);
-        setTeamBPlayerIds(["", ""]);
+        setTeamAPlayerIds(payload.teamAPlayerIds);
+        setTeamBPlayerIds(payload.teamBPlayerIds);
         setSets(emptySets);
         setSuccess(t("matchForm.saved"));
       }
@@ -1066,6 +1070,31 @@ function MatchForm({
             </button>
           </div>
         </div>
+        {rotation && (
+          <div className="inline-actions">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setTeamAPlayerIds(rotation.teamAPlayerIds);
+                setTeamBPlayerIds(rotation.teamBPlayerIds);
+              }}
+            >
+              {t("matchForm.rotatePartners")}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setTeamAPlayerIds(["", ""]);
+                setTeamBPlayerIds(["", ""]);
+                setIsRanked(true);
+              }}
+            >
+              {t("matchForm.clearTeams")}
+            </button>
+          </div>
+        )}
         {duplicateMatch && (
           <p className="form-warning" role="status">
             {t("matchForm.duplicateWarning")}
@@ -1107,7 +1136,7 @@ function MatchForm({
           </button>
           {!editingMatch && (
             <button className="secondary-button" type="button" disabled={saving} onClick={() => void save(true)}>
-              {t("matchForm.saveAndAddAnother")}
+              {t("matchForm.saveAndKeepTeams")}
             </button>
           )}
         </div>

@@ -367,7 +367,7 @@ describe("match player selection", () => {
       user: { id: "user-2", email: "other@example.org", displayName: "Other", role: "PLAYER", active: true },
     });
     const other = await openNewMatch();
-    fireEvent.click(screen.getByRole("button", { name: "Save and add another" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and keep teams" }));
     await screen.findByText(/Ready for another match/);
     expect(create.mock.calls[1][1]).not.toBe(key);
     other.unmount();
@@ -379,7 +379,7 @@ describe("match player selection", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Timed out");
     expect(create.mock.calls[2][1]).not.toBe(key);
     fireEvent.change(screen.getByLabelText("Set 1 Team B points"), { target: { value: "18" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save and add another" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and keep teams" }));
     await screen.findByText(/Ready for another match/);
     expect(create.mock.calls[3]).toEqual(create.mock.calls[0]);
     retry.unmount();
@@ -446,6 +446,35 @@ describe("match player selection", () => {
         { teamAPoints: 15, teamBPoints: 13 },
       ],
     });
+  });
+
+  it("keeps the saved teams, clears all scores and cycles partners without writing another match", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /add match/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Quick log" }));
+    fireEvent.change(screen.getByLabelText("Match description"), {
+      target: { value: "Alice/Bob vs Cara/Dan 21-18 16-21 15-12 2026-01-02" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview match" }));
+    expect(screen.queryByRole("button", { name: "Rotate partners" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save and keep teams" }));
+    const rotate = await screen.findByRole("button", { name: "Rotate partners" });
+    const teams = () => screen.getAllByRole<HTMLInputElement>("combobox").map((field) => field.value);
+    const names = players.map((player) => player.name);
+    expect(teams()).toEqual(names);
+    expect(screen.getByLabelText("Played on")).toHaveValue("2026-01-02");
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(4);
+    for (const field of screen.getAllByRole("spinbutton")) expect(field).toHaveValue(null);
+    fireEvent.click(rotate);
+    expect(teams()).toEqual([names[0], names[2], names[3], names[1]]);
+    fireEvent.click(rotate);
+    expect(teams()).toEqual([names[0], names[3], names[1], names[2]]);
+    fireEvent.click(rotate);
+    expect(teams()).toEqual(names);
+    fireEvent.click(screen.getByRole("button", { name: "Clear teams" }));
+    expect(teams()).toEqual(["", "", "", ""]);
+    expect(api.createMatch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.createMatch).mock.calls[0][0].sets).toHaveLength(3);
   });
 
   it("distinguishes a blank score from an explicit zero after blur", async () => {

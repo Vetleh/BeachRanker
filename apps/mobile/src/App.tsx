@@ -37,6 +37,7 @@ import {
   hasSameDayLineup,
   INITIAL_RATING_OPTIONS,
   parseMatchDraft,
+  rotatePartners,
   type MatchDraft,
   type MatchDraftError,
 } from "@beach-ranker/domain";
@@ -706,6 +707,10 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
   const countsForRanking = isRanked && !mixedDivisions;
   const playedOn = toMatchPlayedAtIso(playedAt).slice(0, 10);
   const duplicate = hasSameDayLineup(matches, playedOn, selected, editingMatch?.id);
+  const rotation =
+    !editingMatch && sets.every((set) => set.teamAPoints === "" && set.teamBPoints === "")
+      ? rotatePartners(selected)
+      : null;
 
   function setPlayer(team: "A" | "B", index: number, playerId: string) {
     const setter = team === "A" ? setTeamAPlayerIds : setTeamBPlayerIds;
@@ -718,7 +723,7 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
     );
   }
 
-  async function submit() {
+  async function submit(keepTeams: boolean) {
     if (!user || submitting.current) return;
     if (selected.some((id) => !id) || new Set(selected).size !== 4) {
       Alert.alert(t("selectFourUnique"));
@@ -764,13 +769,15 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
     }
 
     if (!editingMatch) {
-      setPlayedAt(dateFromPlayedAt());
-      setTeamAPlayerIds(["", ""]);
-      setTeamBPlayerIds(["", ""]);
       setSets(emptySets);
-      setIsRanked(true);
+      setTeamAPlayerIds(keepTeams ? payload.teamAPlayerIds : ["", ""]);
+      setTeamBPlayerIds(keepTeams ? payload.teamBPlayerIds : ["", ""]);
+      if (!keepTeams) {
+        setPlayedAt(dateFromPlayedAt());
+        setIsRanked(true);
+      }
     }
-    if (navigation.canGoBack()) {
+    if (!keepTeams && navigation.canGoBack()) {
       navigation.goBack();
     }
     await refreshAfterMatchChange();
@@ -838,6 +845,27 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
       {sets.length > 1 && (
         <SecondaryButton label={t("removeSet")} onPress={() => setSets((current) => current.slice(0, -1))} />
       )}
+      {rotation && (
+        <>
+          <SecondaryButton
+            label={t("rotatePartners")}
+            disabled={busy}
+            onPress={() => {
+              setTeamAPlayerIds(rotation.teamAPlayerIds);
+              setTeamBPlayerIds(rotation.teamBPlayerIds);
+            }}
+          />
+          <SecondaryButton
+            label={t("clearTeams")}
+            disabled={busy}
+            onPress={() => {
+              setTeamAPlayerIds(["", ""]);
+              setTeamBPlayerIds(["", ""]);
+              setIsRanked(true);
+            }}
+          />
+        </>
+      )}
       <Pressable
         style={styles.checkboxRow}
         accessibilityRole="switch"
@@ -862,8 +890,9 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
       <PrimaryButton
         label={busy ? t("saving") : editingMatch ? t("saveCorrection") : t("saveMatch")}
         disabled={busy}
-        onPress={() => void submit()}
+        onPress={() => void submit(false)}
       />
+      {!editingMatch && <SecondaryButton label={t("saveAndKeepTeams")} disabled={busy} onPress={() => submit(true)} />}
     </Screen>
   );
 }

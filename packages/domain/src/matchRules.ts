@@ -76,6 +76,13 @@ export function formatScore(sets: MatchSetScore[]) {
   return sets.map((set) => `${set.teamAPoints}-${set.teamBPoints}`).join(", ");
 }
 
+/** Keep the first player fixed and cycle through all three possible partnerships. */
+export function rotatePartners(playerIds: readonly string[]) {
+  if (playerIds.length !== 4 || playerIds.includes("") || new Set(playerIds).size !== 4) return null;
+  const [first, partner, opponent, other] = playerIds;
+  return { teamAPlayerIds: [first, opponent], teamBPlayerIds: [other, partner] };
+}
+
 /** Advisory only: the same four players may play several matches on a given day. */
 export function hasSameDayLineup(
   matches: { id: string; playedAt: string; teamA: { id: string }[]; teamB: { id: string }[] }[],
