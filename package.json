@@ -32,7 +32,7 @@
     "d1:migrate:check": "wrangler d1 migrations apply beach-ranker --local"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2",
+    "concurrently": "^9.2.5",
     "eas-cli": "^20.5.1",
     "eslint": "^9.31.0",
     "prettier": "^3.6.2",
