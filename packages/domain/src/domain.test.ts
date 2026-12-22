@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateEloUpdate } from "./elo.js";
+import { rankingStatus } from "./policy.js";
 import {
   deriveWinnerFromSets,
   findTiedSetNumber,
@@ -17,6 +18,18 @@ describe("domain rules", () => {
     expect(rotatePartners(["a", "b", "", "d"])).toBeNull();
     expect(rotatePartners(["a", "b", "b", "d"])).toBeNull();
     expect(rotatePartners(["a", "b", "c"])).toBeNull();
+  });
+
+  it.each([
+    [false, 0, "inactive"],
+    [false, 4, "inactive"],
+    [false, 10, "inactive"],
+    [true, 0, "unplayed"],
+    [true, 1, "provisional"],
+    [true, 4, "provisional"],
+    [true, 5, "ranked"],
+  ] as const)("classifies active=%s after %i rated results as %s", (active, matchesPlayed, expected) => {
+    expect(rankingStatus({ active, matchesPlayed })).toBe(expected);
   });
 
   it("calculates Elo updates for a normal match", () => {

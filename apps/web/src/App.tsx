@@ -9,7 +9,14 @@ import type { Match, Player, PlayerGender, PlayerInsights, Ranking, Role, User }
 import { RankingsView, type RankingFilters } from "./features/rankings/RankingsView";
 import { useAppData } from "./useAppData";
 import { createMatchSubmitter, SubmissionStorageError } from "@beach-ranker/api-client";
-import { hasSameDayLineup, INITIAL_RATING_OPTIONS, rotatePartners, validateMatchSets } from "@beach-ranker/domain";
+import {
+  hasLiveRank,
+  hasSameDayLineup,
+  INITIAL_RATING_OPTIONS,
+  rankingStatus,
+  rotatePartners,
+  validateMatchSets,
+} from "@beach-ranker/domain";
 import { QuickLog } from "./features/matches/QuickLog";
 import {
   emptySets,
@@ -646,6 +653,10 @@ function PlayerProfileView({
   t: Translator;
   onBack: () => void;
 }) {
+  const status = rankingStatus(player);
+  const place = [hasLiveRank(player) && `#${player.rank}`, status !== "ranked" && t(`rankings.${status}`)]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <section className="profile-layout">
       <div className="surface profile-header">
@@ -661,7 +672,7 @@ function PlayerProfileView({
             <h2>{player.name}</h2>
             <p>
               {t("profile.summary", {
-                rank: player.rank,
+                rank: place,
                 rating: player.rating,
                 wins: player.wins,
                 losses: player.losses,

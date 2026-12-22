@@ -33,6 +33,8 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   deriveWinnerFromSets,
+  hasLiveRank,
+  rankingStatus,
   validateMatchSets,
   hasSameDayLineup,
   INITIAL_RATING_OPTIONS,
@@ -367,14 +369,22 @@ function RankingsScreen({ route, navigation }: NativeStackScreenProps<RankingsSt
 function RankingRow({ player, onPress }: { player: Ranking; onPress: () => void }) {
   const { t } = useLocaleContext();
   const { rank, name, rating, matchesPlayed, wins, losses, recentDelta } = player;
+  const status = rankingStatus(player);
+  const place = [hasLiveRank(player) && `${t("rank")} ${rank}`, status !== "ranked" && t(status)]
+    .filter(Boolean)
+    .join(", ");
   const winRate = matchesPlayed ? `${Math.round((wins / matchesPlayed) * 100)}%` : "—";
   const change = matchesPlayed ? `${recentDelta > 0 ? "+" : ""}${recentDelta}` : "—";
   const summary = [
-    `${t("rank")} ${rank}, ${name}, ${rating} Elo`,
+    `${place}, ${name}, ${rating} Elo`,
     matchesPlayed
       ? `${t("wins")}: ${wins}, ${t("losses")}: ${losses}, ${t("winRate")}: ${winRate}, ${t("latestChange")}: ${change}`
-      : t("noRatingHistory"),
-  ].join(", ");
+      : status === "inactive"
+        ? t("noRatingHistory")
+        : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <Pressable
@@ -385,10 +395,11 @@ function RankingRow({ player, onPress }: { player: Ranking; onPress: () => void 
       onPress={onPress}
     >
       <View style={styles.rankBadge}>
-        <Text style={styles.rank}>#{rank}</Text>
+        <Text style={styles.rank}>{hasLiveRank(player) ? `#${rank}` : "—"}</Text>
       </View>
       <View style={styles.rowMain}>
         <Text style={styles.rowTitle}>{name}</Text>
+        {status !== "ranked" && <Text style={styles.rowMeta}>{t(status)}</Text>}
         <Text style={styles.rowMeta}>
           {wins}–{losses} · {matchesPlayed} {t("played")} · {winRate}
         </Text>
@@ -459,11 +470,15 @@ function PlayerProfile({ player }: { player: Ranking }) {
     };
   }, [loadPage]);
 
+  const status = rankingStatus(player);
+  const place = [hasLiveRank(player) && `#${player.rank}`, status !== "ranked" && t(status)]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Screen scroll={false}>
       <ScreenHeader
         title={player.name}
-        subtitle={`#${player.rank} · ${player.rating} Elo · ${player.wins}-${player.losses}`}
+        subtitle={`${place} · ${player.rating} Elo · ${player.wins}-${player.losses}`}
       />
       {loading && !matches.length ? (
         <Centered label={t("loadingMatches")} />

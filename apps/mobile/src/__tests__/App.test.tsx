@@ -31,8 +31,20 @@ const player: Ranking = {
 const rankings: Ranking[] = [
   player,
   { ...player, id: "b", name: "Bjørn", recentDelta: -8 },
-  { ...player, id: "c", name: "Carl", rank: 3, rating: 1500, wins: 0, losses: 0, matchesPlayed: 0, recentDelta: 0 },
-  { ...player, id: "d", name: "David", rank: 4, rating: 1480, wins: 0, losses: 3, recentDelta: 0 },
+  { ...player, id: "d", name: "David", rank: 3, rating: 1480, wins: 0, losses: 3, recentDelta: 0 },
+  { ...player, id: "c", name: "Carl", rank: 0, rating: 1500, wins: 0, losses: 0, matchesPlayed: 0, recentDelta: 0 },
+  {
+    ...player,
+    id: "f",
+    name: "Finn",
+    active: false,
+    rank: 0,
+    rating: 1700,
+    wins: 5,
+    losses: 0,
+    matchesPlayed: 5,
+    recentDelta: 9,
+  },
   { ...player, id: "e", name: "Carla", gender: "WOMEN" },
 ];
 const match: Match = {
@@ -91,9 +103,13 @@ it("searches the selected division without changing tied ranks and clears a miss
   await render(<App />);
   await screen.findByText("Anders");
   expect(screen.getAllByText("#1")).toHaveLength(2);
+  expect(screen.getByText("#3")).toBeTruthy();
+  expect(screen.getAllByText("Foreløpig")).toHaveLength(3);
+  expect(screen.getByRole("button", { name: /Plass 1.*Foreløpig.*Anders/ })).toBeTruthy();
   const search = screen.getByLabelText("Søk etter spiller");
   await fireEvent.changeText(search, "  cArL ");
-  expect(screen.getByText("#3")).toBeTruthy();
+  expect(screen.getByText("Ingen rangerte kamper")).toBeTruthy();
+  expect(screen.queryByText(/^#/)).toBeNull();
   expect(screen.queryByText("Carla")).toBeNull();
   expect(screen.queryByText("Anders")).toBeNull();
   await fireEvent.changeText(search, "missing");
@@ -104,6 +120,16 @@ it("searches the selected division without changing tied ranks and clears a miss
   await fireEvent.press(screen.getByRole("button", { name: "Kvinner" }));
   expect(screen.getByText("Carla")).toBeTruthy();
   expect(screen.queryByText("Carl")).toBeNull();
+});
+
+it("opens an inactive profile without assigning a rank", async () => {
+  await render(<App />);
+  await screen.findByText("Finn");
+  expect(screen.getByText("Inaktiv")).toBeTruthy();
+  expect(screen.queryByText("#0")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: /^Inaktiv, Finn/ }));
+  expect(await screen.findByText("Inaktiv · 1700 Elo · 5-0")).toBeTruthy();
+  expect(await screen.findByText("Ingen kamper funnet.")).toBeTruthy();
 });
 
 it("shows win rate and latest Elo change, distinguishing unplayed from zero", async () => {

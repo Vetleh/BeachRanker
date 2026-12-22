@@ -19,6 +19,7 @@ export type Player = {
 };
 
 export type Ranking = Player & {
+  /** One-based competition rank in the division, or zero for an unranked profile. */
   rank: number;
   rating: number;
   matchesPlayed: number;

@@ -41,10 +41,12 @@
     "won": "Win",
     "lost": "Loss",
     "how": "How rankings work",
-    "rules": "Players with the same Elo share a place in their division. Only ranked matches within one division count. Beating a stronger team earns more points. The change shows the last rated match; the newest result is on the right.",
+    "rules": "Active players get a place after one rated match. The first four results give a provisional rank. Equal Elo means a shared place. Only ranked matches within one division count. Beating a stronger team earns more points. The change shows the last rated match; the newest result is on the right.",
     "me": "You",
     "empty": "No players in this division yet.",
-    "noGames": "No rated matches",
+    "unplayed": "No rated matches",
+    "inactive": "Inactive",
+    "provisional": "Provisional",
     "filtered": "{shown} of {count} players",
     "single": "1 ranked player"
   },
@@ -76,7 +78,7 @@
   },
   "profile": {
     "backToRankings": "Rankings",
-    "summary": "#{rank} · {rating} Elo · {wins}-{losses}",
+    "summary": "{rank} · {rating} Elo · {wins}-{losses}",
     "loadingInsights": "Loading insights...",
     "ratingHistory": "Rating history",
     "current": "Current",

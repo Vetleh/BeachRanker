@@ -1,3 +1,4 @@
+import { hasLiveRank, rankingStatus } from "@beach-ranker/domain";
 import { ChevronRight, CircleHelp, Search } from "lucide-react";
 import type { TranslationPath } from "../../i18n";
 import type { RankingGender } from "../../router";
@@ -12,6 +13,8 @@ function winRate(player: Ranking) {
 }
 
 function compare(left: Ranking, right: Ranking, sort: RankingFilters["sort"]) {
+  const eligibility = Number(hasLiveRank(right)) - Number(hasLiveRank(left));
+  if (eligibility) return eligibility;
   if (sort === "wins") return right.wins - left.wins || left.rank - right.rank;
   if (sort === "played") return right.matchesPlayed - left.matchesPlayed || left.rank - right.rank;
   if (sort === "winRate")
@@ -39,6 +42,7 @@ export function RankingsView({
   t: Translator;
 }) {
   const division = rankings.filter((player) => player.gender === gender);
+  const rankedCount = division.filter(hasLiveRank).length;
   const query = filters.search.trim().toLowerCase();
   const visible = division
     .filter((player) => player.name.toLowerCase().includes(query))
@@ -53,7 +57,7 @@ export function RankingsView({
           <p role="status">
             {query
               ? t("rankings.filtered", { shown: visible.length, count: division.length })
-              : t(division.length === 1 ? "rankings.single" : "rankings.subtitle", { count: division.length })}
+              : t(rankedCount === 1 ? "rankings.single" : "rankings.subtitle", { count: rankedCount })}
           </p>
         </div>
         <div className="ranking-switch" role="group" aria-label={t("rankings.switchLabel")}>
@@ -128,6 +132,7 @@ export function RankingsView({
         <tbody>
           {visible.map((player) => {
             const isViewer = player.id === viewerPlayerId;
+            const status = rankingStatus(player);
             const results = player.recentResults ?? [];
             const form = t("rankings.formLabel", {
               results: results.map((result) => t(result === "W" ? "rankings.won" : "rankings.lost")).join(", "),
@@ -136,13 +141,14 @@ export function RankingsView({
             return (
               <tr key={player.id} className={isViewer ? "viewer" : undefined}>
                 <td className="position">
-                  <span data-rank={player.rank}>#{player.rank}</span>
+                  {hasLiveRank(player) ? <span data-rank={player.rank}>#{player.rank}</span> : "—"}
                 </td>
                 <th scope="row" className="identity">
                   <button type="button" className="player-link" onClick={() => onViewPlayer(player)}>
                     {player.name}
                   </button>
                   {isViewer && <small>{t("rankings.me")}</small>}
+                  {status !== "ranked" && <small className="ranking-status">{t(`rankings.${status}`)}</small>}
                 </th>
                 <td className="elo">
                   <strong>{player.rating}</strong>
@@ -168,10 +174,8 @@ export function RankingsView({
                         </span>
                       ))}
                     </span>
-                  ) : player.matchesPlayed ? (
-                    "—"
                   ) : (
-                    <span className="no-games">{t("rankings.noGames")}</span>
+                    "—"
                   )}
                 </td>
                 <td className="row-arrow">

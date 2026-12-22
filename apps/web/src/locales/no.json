@@ -41,10 +41,12 @@
     "won": "Seier",
     "lost": "Tap",
     "how": "Slik fungerer rangeringen",
-    "rules": "Spillere med lik Elo deler plass i sin klasse. Bare rangerte kamper i samme klasse teller. Seier mot et sterkere lag gir flere poeng. Endringen gjelder siste rangerte kamp. Nyeste resultat står til høyre.",
+    "rules": "Aktive spillere får en plass etter én rangert kamp. Plasseringen er foreløpig til du har spilt fem rangerte kamper. Spillere med lik Elo deler plass i sin klasse. Bare rangerte kamper i samme klasse teller. Seier mot et sterkere lag gir flere poeng. Endringen gjelder siste rangerte kamp. Nyeste resultat står til høyre.",
     "me": "Deg",
     "empty": "Ingen spillere i denne klassen ennå.",
-    "noGames": "Ingen rangerte kamper",
+    "unplayed": "Ingen rangerte kamper",
+    "inactive": "Inaktiv",
+    "provisional": "Foreløpig",
     "filtered": "{shown} av {count} spillere",
     "single": "1 rangert spiller"
   },
@@ -76,7 +78,7 @@
   },
   "profile": {
     "backToRankings": "Rangering",
-    "summary": "#{rank} · {rating} Elo · {wins}-{losses}",
+    "summary": "{rank} · {rating} Elo · {wins}-{losses}",
     "loadingInsights": "Laster innsikt...",
     "ratingHistory": "Ratinghistorikk",
     "current": "Nåværende",

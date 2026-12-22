@@ -1,3 +1,4 @@
+import { hasLiveRank } from "@beach-ranker/domain";
 import {
   listMatches,
   findMatch,
@@ -174,10 +175,14 @@ export async function getRankings(db: D1Database) {
 
   rows.sort(
     (left, right) =>
-      left.gender.localeCompare(right.gender) || right.rating - left.rating || left.name.localeCompare(right.name),
+      left.gender.localeCompare(right.gender) ||
+      Number(hasLiveRank(right)) - Number(hasLiveRank(left)) ||
+      right.rating - left.rating ||
+      left.name.localeCompare(right.name),
   );
   let divisionStart = 0;
   rows.forEach((row, index) => {
+    if (!hasLiveRank(row)) return;
     const previous = rows[index - 1];
     if (previous?.gender !== row.gender) divisionStart = index;
     row.rank = index > divisionStart && previous.rating === row.rating ? previous.rank : index - divisionStart + 1;

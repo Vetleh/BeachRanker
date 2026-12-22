@@ -10,7 +10,6 @@ async function league() {
   for (const name of ["Alex", "Bo", "Cam", "Dan"]) {
     ids.push((await createPlayer(db, { name, gender: "MEN" })).id);
   }
-  await createPlayer(db, { name: "Eve", gender: "WOMEN" });
   const match = {
     playedAt: "2026-06-01T12:00:00.000Z",
     teamAPlayerIds: ids.slice(0, 2),
@@ -21,8 +20,14 @@ async function league() {
 }
 
 describe("division standings", () => {
-  it("shares positions for equal Elo and resets rank in each division", async () => {
+  it("shares positions for equal Elo and resets rank in each division without counting unplayed players", async () => {
     const { db, match } = await league();
+    await createPlayer(db, { name: "Seed", gender: "MEN", initialRating: 1800 });
+    const women = [];
+    for (const name of ["Eve", "Fay", "Gina", "Hanna"]) {
+      women.push((await createPlayer(db, { name, gender: "WOMEN" })).id);
+    }
+    await createMatch(db, { ...match, teamAPlayerIds: women.slice(0, 2), teamBPlayerIds: women.slice(2) }, "A", "user");
     await createMatch(db, match, "A", "user");
     await recalculateRatings(db);
     expect((await getRankings(db)).map(({ rank, rating }) => [rank, rating])).toEqual([
@@ -30,7 +35,11 @@ describe("division standings", () => {
       [1, 1516],
       [3, 1484],
       [3, 1484],
-      [1, 1500],
+      [0, 1800],
+      [1, 1516],
+      [1, 1516],
+      [3, 1484],
+      [3, 1484],
     ]);
   });
 

@@ -2,6 +2,7 @@ import { createBeachRankerApi } from "@beach-ranker/api-client";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createSessionToken } from "../auth";
+import { updatePlayer } from "../db";
 import type { Env } from "../env";
 import worker from "../index";
 import schema from "../schema.sql?raw";
@@ -56,6 +57,12 @@ beforeAll(async () => {
     ('old','2026-07-01T23:59:59Z','A','admin','e','a','b','c',1)`,
     )
     .run();
+  await db
+    .prepare(
+      `INSERT INTO rating_snapshots (id,matchId,playerId,preRating,postRating,delta) VALUES
+    ('first-a','old','a',1500,1516,16), ('first-e','old','e',1500,1516,16)`,
+    )
+    .run();
 });
 afterAll(() => runtime.dispose());
 
@@ -98,6 +105,35 @@ it("keeps admin, explicit profile and unlinked scopes separate and matches punct
   expect(await client("guest").matches(undefined, filters)).toEqual({ matches: [], hasMore: false });
   expect(await client("member").matches(undefined, { search: "'" })).toEqual({ matches: [], hasMore: false });
   expect((await worker.fetch(new Request(`${baseUrl}/api/matches?search=Alex`), env)).status).toBe(401);
+});
+
+it("retains inactive player history and restores the tied place on reactivation", async () => {
+  const api = client("member");
+  await updatePlayer(env.DB, "e", { active: false });
+  try {
+    const { rankings } = await api.rankings();
+    expect(rankings.find((player) => player.id === "e")).toMatchObject({
+      rank: 0,
+      rating: 1516,
+      matchesPlayed: 4,
+      active: false,
+    });
+    expect(rankings.find((player) => player.id === "b")?.rank).toBe(2);
+    expect(rankings.find((player) => player.id === "f")).toMatchObject({ rank: 0, matchesPlayed: 0, active: true });
+    expect((await api.matches("e")).matches).toHaveLength(6);
+    expect((await api.playerInsights("e")).insights.ratingHistory).toMatchObject([{ matchId: "old", rating: 1516 }]);
+  } finally {
+    await updatePlayer(env.DB, "e", { active: true });
+  }
+  const { rankings } = await api.rankings();
+  expect(rankings.find((player) => player.id === "e")).toMatchObject({
+    rank: 1,
+    rating: 1516,
+    matchesPlayed: 4,
+    active: true,
+  });
+  expect(rankings.find((player) => player.id === "a")?.rank).toBe(1);
+  expect(rankings.find((player) => player.id === "b")?.rank).toBe(3);
 });
 
 it.each([

@@ -93,7 +93,7 @@ describe("match player selection", () => {
         },
         {
           ...players[3],
-          rank: 2,
+          rank: 0,
           rating: 1500,
           matchesPlayed: 0,
           wins: 0,
@@ -105,7 +105,7 @@ describe("match player selection", () => {
           ...players[3],
           id: "eve",
           name: "Evan",
-          rank: 3,
+          rank: 2,
           rating: 1480,
           matchesPlayed: 1,
           wins: 1,
@@ -117,6 +117,10 @@ describe("match player selection", () => {
     });
     render(<App />);
     const table = within(await screen.findByRole("table"));
+    expect(screen.getByText("2 ranked players")).toBeInTheDocument();
+    expect(table.getAllByText("Provisional")).toHaveLength(2);
+    expect(table.getAllByRole("row")[3]).toHaveTextContent("No rated matches");
+    expect(table.queryByText("#0")).not.toBeInTheDocument();
     expect(table.getByText("67%")).toBeInTheDocument();
     expect(table.getByLabelText("Recent results, oldest first: Win, Win, Loss")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "winRate" } });
@@ -126,11 +130,38 @@ describe("match player selection", () => {
     expect(rows[3]).not.toHaveTextContent("%");
     const search = screen.getByRole("searchbox");
     fireEvent.change(search, { target: { value: "evan" } });
-    expect(table.getByText("#3")).toBeInTheDocument();
+    expect(table.getByText("#2")).toBeInTheDocument();
     expect(table.queryByText("Bob Berg")).not.toBeInTheDocument();
     fireEvent.change(search, { target: { value: "missing" } });
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(table.getAllByRole("row")[1]).toHaveTextContent("Bob Berg");
+  });
+
+  it("keeps inactive players searchable and opens their history without a live place", async () => {
+    const row = { ...players[1], rating: 1516, rank: 1, matchesPlayed: 5, wins: 4, losses: 1, recentDelta: 8 };
+    vi.mocked(api.rankings).mockResolvedValue({
+      rankings: [row, { ...row, ...players[3], active: false, rank: 0, rating: 1900, wins: 5, losses: 0 }],
+    });
+    vi.mocked(api.playerInsights).mockResolvedValue({
+      insights: {
+        summary: { currentRating: 1900, peakRating: 1900, ratedMatches: 5 },
+        ratingHistory: [],
+        headToHead: [],
+      },
+    });
+    vi.mocked(api.matches).mockResolvedValue({ matches: [morningMatch()], hasMore: false });
+    render(<App />);
+    const table = within(await screen.findByRole("table"));
+    expect(screen.getByText("1 ranked player")).toBeInTheDocument();
+    expect(table.queryByText("Provisional")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "wins" } });
+    expect(table.getAllByRole("row")[1]).toHaveTextContent("Bob Berg");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Dan" } });
+    expect(table.getByText("Inactive")).toBeInTheDocument();
+    fireEvent.click(table.getByRole("button", { name: "Dan Dune" }));
+    expect(await screen.findByText(/Inactive · 1900 Elo/)).toBeInTheDocument();
+    expect(await screen.findByRole("article")).toHaveTextContent("Dan Dune");
+    expect(screen.queryByText(/#0/)).not.toBeInTheDocument();
   });
 
   it("restarts history at zero, cancels stale pages and never loads an invalid date range", async () => {
@@ -255,6 +286,7 @@ describe("match player selection", () => {
     expect(await screen.findByText("You")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Profile" }));
     fireEvent.click(screen.getByRole("button", { name: "My player stats" }));
+    expect(await screen.findByText(/#1 · Provisional · 1516 Elo/)).toBeInTheDocument();
     expect(await screen.findByRole("img", { name: /1500.*1516/ })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
     expect(await screen.findByText("Unrated", { selector: "span" })).toBeInTheDocument();

@@ -213,7 +213,11 @@
 .row-arrow svg {
   vertical-align: middle;
 }
-.no-games {
+.identity .ranking-status {
+  display: block;
+  margin: 3px 0 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
   color: #566e6b;
   font-size: 13px;
 }
@@ -344,7 +348,7 @@
     width: auto;
     margin-top: 3px;
   }
-  .standings-table .no-games {
+  .standings-table .ranking-status {
     font-size: 12px;
   }
   .standings-table thead .elo {
