@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import type { Match, Ranking } from "@beach-ranker/api-client";
 import App from "../App";
@@ -39,7 +39,17 @@ const mockUser = { id: "user-1", role: "PLAYER" };
 const mockApi = {
   rankings: async () => ({ rankings }),
   players: async () => ({ players: rankings }),
-  matches: jest.fn<Promise<{ matches: Match[]; hasMore: boolean }>, []>(),
+  matches: jest.fn<
+    Promise<{ matches: Match[]; hasMore: boolean }>,
+    [string?, { limit: number; offset: number }?, { signal?: AbortSignal }?]
+  >(),
+  playerInsights: jest.fn().mockResolvedValue({
+    insights: {
+      summary: { currentRating: 1520, peakRating: 1520, ratedMatches: 3 },
+      ratingHistory: [],
+      headToHead: [],
+    },
+  }),
   createMatch: jest.fn(),
   updateMatch: jest.fn(),
   deleteMatch: jest.fn(),
@@ -100,7 +110,69 @@ it("shows win rate and latest Elo change, distinguishing unplayed from zero", as
 beforeEach(() => {
   jest.clearAllMocks();
   mockUser.role = "PLAYER";
-  mockApi.matches.mockResolvedValue({ matches: [], hasMore: false });
+  mockApi.matches.mockReset().mockResolvedValue({ matches: [], hasMore: false });
+});
+
+it("retries a failed first profile page instead of showing an empty history", async () => {
+  await render(<App />);
+  const row = await screen.findByText("Anders");
+  mockApi.matches.mockRejectedValueOnce(new Error("offline"));
+  await fireEvent.press(row);
+  expect(screen.queryByText("Ingen kamper funnet.")).toBeNull();
+  await fireEvent.press(screen.getByText("Prøv igjen"));
+  expect(screen.getByText("Ingen kamper funnet.")).toBeTruthy();
+});
+
+async function openProfile() {
+  await render(<App />);
+  const row = await screen.findByText("Anders");
+  mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: true });
+  await fireEvent.press(row);
+  expect(screen.getByText(/Registrert av Admin/)).toBeTruthy();
+}
+
+it("pages a player profile by raw offset, keeping matches on errors and suppressing duplicates", async () => {
+  await openProfile();
+  mockApi.matches.mockRejectedValueOnce(new Error("offline"));
+  await fireEvent.press(screen.getByText("Last flere"));
+  expect(screen.getByRole("alert")).toHaveTextContent(/Kunne ikke hente kamper/);
+  expect(screen.getByText(/Registrert av Admin/)).toBeTruthy();
+  mockApi.matches.mockResolvedValueOnce({ matches: [match, { ...match, id: "second" }], hasMore: true });
+  await fireEvent.press(screen.getByText("Last flere"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getAllByText(/Registrert av Admin/)).toHaveLength(2);
+  await fireEvent.press(screen.getByText("Last flere"));
+  expect(screen.queryByText("Last flere")).toBeNull();
+  expect(mockApi.matches.mock.calls.slice(1).map(([id, page]) => [id, page?.offset])).toEqual([
+    ["a", 0],
+    ["a", 1],
+    ["a", 1],
+    ["a", 3],
+  ]);
+  expect(mockApi.playerInsights).toHaveBeenCalledTimes(1);
+});
+
+it("cancels an in-flight page when leaving the profile and ignores a late result", async () => {
+  await openProfile();
+  let finish!: () => void;
+  mockApi.matches.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ matches: [{ ...match, id: "late" }], hasMore: false });
+      }),
+  );
+  const button = screen.getByText("Last flere");
+  await fireEvent.press(button);
+  await fireEvent.press(screen.getByText("Laster…"));
+  expect(mockApi.matches).toHaveBeenCalledTimes(3);
+  const signal = mockApi.matches.mock.calls[2][2]?.signal;
+  await screen.unmount();
+  expect(signal?.aborted).toBe(true);
+  await render(<App />);
+  await fireEvent.press(await screen.findByText("Bjørn"));
+  await act(async () => finish());
+  expect(screen.getByText("Ingen kamper funnet.")).toBeTruthy();
+  expect(screen.queryByText(/Registrert av Admin/)).toBeNull();
 });
 
 async function openMatchForm() {

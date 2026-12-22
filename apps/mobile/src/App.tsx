@@ -1,7 +1,7 @@
 import { NavigationContainer, useNavigation } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -39,6 +39,7 @@ import {
   type ScoreField,
 } from "./features/matches/model";
 import { AuthContext, apiBaseUrl, type AuthState, useAuth, useAuthContext } from "./features/auth/AuthProvider";
+import { mergeMatches } from "./features/data/matches";
 import { AppDataProvider, useDataContext } from "./features/data/DataProvider";
 import { LocaleContext, useLocale, useLocaleContext } from "./features/locale/LocaleProvider";
 import { Segmented } from "./components/Segmented";
@@ -391,43 +392,58 @@ function RankingRow({ player, onPress }: { player: Ranking; onPress: () => void 
 }
 
 function PlayerProfileScreen({ route }: NativeStackScreenProps<RankingsStackParamList, "PlayerProfile">) {
-  const { api } = useAuthContext();
   const { rankings } = useDataContext();
   const { t } = useLocaleContext();
   const player = rankings.find((candidate) => candidate.id === route.params.playerId);
+  return player ? <PlayerProfile key={player.id} player={player} /> : <EmptyState label={t("playerNotFound")} />;
+}
+
+function PlayerProfile({ player }: { player: Ranking }) {
+  const { api } = useAuthContext();
+  const { t } = useLocaleContext();
   const [matches, setMatches] = useState<Match[]>([]);
-  const [loading, setLoading] = useState(true);
   const [insights, setInsights] = useState<PlayerInsights | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const offset = useRef(0);
+
+  const loadPage = useCallback(async () => {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const [page, stats] = await Promise.all([
+        api.matches(player.id, { limit: 200, offset: offset.current }, { signal }),
+        offset.current === 0 ? api.playerInsights(player.id, { signal }) : null,
+      ]);
+      if (signal.aborted) return;
+      if (stats) setInsights(stats.insights);
+      // Overlapping pages still consume the full number of rows returned by the API.
+      offset.current += page.matches.length;
+      setMatches((current) => mergeMatches(current, page.matches));
+      setHasMore(page.hasMore && page.matches.length > 0);
+    } catch {
+      if (!signal.aborted) setFailed(true);
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setLoading(false);
+      }
+    }
+  }, [api, player.id]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    Promise.all([
-      api.matches(route.params.playerId, undefined, { signal: controller.signal }),
-      api.playerInsights(route.params.playerId, { signal: controller.signal }),
-    ])
-      .then(([matchesResult, insightsResult]) => {
-        if (!controller.signal.aborted) {
-          setMatches(matchesResult.matches);
-          setInsights(insightsResult.insights);
-        }
-      })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          Alert.alert(t("loadingMatches"), error.message);
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      });
-
-    return () => controller.abort();
-  }, [api, route.params.playerId, t]);
-
-  if (!player) {
-    return <EmptyState label={t("playerNotFound")} />;
-  }
+    void loadPage();
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [loadPage]);
 
   return (
     <Screen scroll={false}>
@@ -435,8 +451,18 @@ function PlayerProfileScreen({ route }: NativeStackScreenProps<RankingsStackPara
         title={player.name}
         subtitle={`#${player.rank} · ${player.rating} Elo · ${player.wins}-${player.losses}`}
       />
-      {insights && <ProfileInsights insights={insights} />}
-      {loading ? <Centered label={t("loadingMatches")} /> : <MatchList matches={matches} />}
+      {loading && !matches.length ? (
+        <Centered label={t("loadingMatches")} />
+      ) : (
+        <MatchList
+          header={insights && <ProfileInsights insights={insights} />}
+          matches={matches}
+          hasMore={hasMore}
+          loadingMore={loading}
+          loadFailed={failed}
+          onLoadMore={loadPage}
+        />
+      )}
     </Screen>
   );
 }
@@ -882,6 +908,8 @@ function AdminScreen() {
 }
 
 function MatchList({
+  header,
+  loadFailed = false,
   matches,
   canEdit = false,
   onEdit,
@@ -890,6 +918,8 @@ function MatchList({
   loadingMore = false,
   onLoadMore,
 }: {
+  header?: React.ReactElement | null;
+  loadFailed?: boolean;
   matches: Match[];
   canEdit?: boolean;
   onEdit?: (match: Match) => void;
@@ -899,13 +929,11 @@ function MatchList({
   onLoadMore?: () => Promise<void>;
 }) {
   const { t, dateLocale } = useLocaleContext();
-  if (matches.length === 0) {
-    return <EmptyState label={t("noMatchesFound")} />;
-  }
-
   return (
     <FlatList
       style={styles.list}
+      ListHeaderComponent={header}
+      ListEmptyComponent={loadFailed ? null : <EmptyState label={t("noMatchesFound")} />}
       data={matches}
       keyExtractor={(match) => match.id}
       renderItem={({ item }) => (
@@ -937,12 +965,21 @@ function MatchList({
         </View>
       )}
       ListFooterComponent={
-        hasMore && onLoadMore ? (
-          <SecondaryButton
-            label={loadingMore ? t("loadingMore") : t("loadMore")}
-            disabled={loadingMore}
-            onPress={onLoadMore}
-          />
+        (hasMore || loadFailed) && onLoadMore ? (
+          <View>
+            {loadFailed && (
+              <Text accessibilityRole="alert" style={styles.help}>
+                {t("loadMatchesFailed")}
+              </Text>
+            )}
+            <SecondaryButton
+              label={loadingMore ? t("loadingMore") : hasMore ? t("loadMore") : t("retry")}
+              disabled={loadingMore}
+              onPress={() => {
+                onLoadMore().catch(() => Alert.alert(t("loadMatchesFailed")));
+              }}
+            />
+          </View>
         ) : null
       }
     />
