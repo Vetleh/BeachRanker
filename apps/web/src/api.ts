@@ -13,6 +13,11 @@ const client = createBeachRankerApi({ baseUrl: apiBaseUrl, credentials: "include
 export type { MatchPayload };
 
 export const api: {
+  chat: typeof client.chat;
+  assistant: typeof client.assistant;
+  clearExternalDraft: typeof client.clearExternalDraft;
+  createMcpToken: typeof client.createMcpToken;
+  revokeMcpToken: typeof client.revokeMcpToken;
   login: (email: string, password: string) => Promise<{ user: User }>;
   logout: () => Promise<void>;
   me: (requestOptions?: ApiRequestOptions) => Promise<{ user: User }>;

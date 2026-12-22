@@ -156,6 +156,7 @@ button:disabled {
 
 .brand {
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .brand h1,
@@ -255,6 +256,11 @@ summary {
 }
 button:not(:disabled, .player-link):hover {
   filter: brightness(0.96);
+}
+@media (min-width: 761px) and (max-width: 880px) {
+  .tabs .tab svg {
+    display: none;
+  }
 }
 @media (max-width: 960px) {
   .icon-button span {
@@ -994,6 +1000,25 @@ select {
   }
   .match-list .match-footer {
     min-height: 24px;
+  }
+}
+@media (max-width: 420px) {
+  .topbar {
+    gap: 6px;
+  }
+  .session {
+    gap: 0;
+    flex-shrink: 0;
+  }
+  .session > .icon-button {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+@media (max-width: 374px) {
+  .topbar .brand-mark {
+    display: none;
   }
 }
 @media (max-width: 370px) {

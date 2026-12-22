@@ -12,6 +12,7 @@ import {
   countActivePlayers,
   createPlayer,
   createUser,
+  findDuplicateMatch,
   findPlayerByUserId,
   findMatchIdByIdempotencyKey,
   findUserByEmail,
@@ -207,11 +208,14 @@ async function matches({ request, env }: RouteContext) {
   const user = requireAuth(await getAuthUser(request, env));
   const url = new URL(request.url);
   const requestedPlayerId = url.searchParams.get("playerId");
+  const all = url.searchParams.get("scope") === "all";
+  if (all) requireAdmin(user);
   const page = parseMatchPage(url);
 
   if (requestedPlayerId) {
     return json(await getMatchesForPlayer(env.DB, requestedPlayerId, page));
   }
+  if (all) return json(await getMatches(env.DB, page));
 
   const player = await findPlayerByUserId(env.DB, user.id);
 
@@ -301,6 +305,17 @@ async function addMatch({ request, env }: RouteContext) {
 
     // A retry acknowledges a past result, even if the roster has since changed.
     await assertPlayersExist(env, [...input.teamAPlayerIds, ...input.teamBPlayerIds]);
+    const duplicate = await findDuplicateMatch(env.DB, input);
+    if (duplicate && request.headers.get("X-Confirm-Duplicate") !== duplicate.id) {
+      return json(
+        {
+          code: "DUPLICATE_MATCH",
+          error: "A match with these teams and scores is already recorded for this day.",
+          match: await formatMatch(env.DB, duplicate),
+        },
+        { status: 409 },
+      );
+    }
     const matchId = await recordMatchChange(env.DB, user.id, { action: "CREATE", input, winningTeam });
     const match = await findMatch(env.DB, matchId);
     if (!match) {

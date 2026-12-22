@@ -1,3 +1,4 @@
+import { DuplicateMatchError } from "./matchSubmission.js";
 import type {
   CreateUserPayload,
   Match,
@@ -8,6 +9,18 @@ import type {
   Ranking,
   User,
 } from "./types.js";
+
+export type ChatMessage = { role: "user" | "assistant"; content: string };
+export type PendingDraft = {
+  id: string;
+  value: {
+    playedOn: string;
+    teamAPlayerIds: string[];
+    teamBPlayerIds: string[];
+    sets: { teamAPoints: number; teamBPoints: number }[];
+    isRanked: boolean;
+  };
+};
 
 export type ApiClientOptions = {
   baseUrl?: string;
@@ -30,7 +43,7 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
   const fetcher = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 10000;
 
-  async function request<T>(path: string, requestOptions: RequestInit = {}): Promise<T> {
+  async function request<T>(path: string, requestOptions: RequestInit = {}, deadline = timeoutMs): Promise<T> {
     const controller = new AbortController();
     const removeExternalAbortListener = forwardAbort(requestOptions.signal, controller);
     let timeout: ReturnType<typeof setTimeout> | null = null;
@@ -51,7 +64,14 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
       });
 
       if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        const payload = (await response.json().catch(() => null)) as {
+          error?: string;
+          code?: string;
+          match?: Match;
+        } | null;
+        if (response.status === 409 && payload?.code === "DUPLICATE_MATCH" && payload.match) {
+          throw new DuplicateMatchError(payload.match);
+        }
         throw new Error(payload?.error ?? "Request failed");
       }
 
@@ -63,7 +83,7 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
     };
 
     try {
-      if (timeoutMs <= 0) {
+      if (deadline <= 0) {
         return await operation();
       }
 
@@ -73,7 +93,7 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
           timeout = setTimeout(() => {
             controller.abort();
             reject(new Error("Request timed out"));
-          }, timeoutMs);
+          }, deadline);
         }),
       ]);
     } finally {
@@ -85,6 +105,19 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
   }
 
   return {
+    chat: (messages: ChatMessage[], language: "no" | "en", includeStats: boolean, options: ApiRequestOptions = {}) =>
+      request<{ reply: string }>(
+        "/api/assistant/chat",
+        { ...options, method: "POST", body: JSON.stringify({ messages: messages.slice(-11), language, includeStats }) },
+        55000,
+      ),
+    assistant: (options: ApiRequestOptions = {}) =>
+      request<{ expiresAt: number | null; draft: PendingDraft | null }>("/api/assistant", options),
+    clearExternalDraft: (id: string) =>
+      request<void>(`/api/assistant/draft?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
+    createMcpToken: () =>
+      request<{ token: string; expiresAt: number }>("/api/assistant/token", { method: "POST", body: "{}" }),
+    revokeMcpToken: () => request<void>("/api/assistant/token", { method: "DELETE" }),
     login: async (email: string, password: string) => {
       const payload = await request<LoginResponse>("/api/auth/login", {
         method: "POST",
@@ -132,6 +165,7 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
         fromDate?: string;
         toDate?: string;
         rating?: "rated" | "unrated";
+        scope?: "all";
       },
       requestOptions: ApiRequestOptions = {},
     ) => {
@@ -143,16 +177,20 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
       if (page?.fromDate) query.set("fromDate", page.fromDate);
       if (page?.toDate) query.set("toDate", page.toDate);
       if (page?.rating) query.set("rating", page.rating);
+      if (page?.scope) query.set("scope", page.scope);
       const queryString = query.toString();
       return request<{ matches: Match[]; hasMore: boolean }>(
         `/api/matches${queryString ? `?${queryString}` : ""}`,
         requestOptions,
       );
     },
-    createMatch: (payload: MatchPayload, idempotencyKey?: string) =>
+    createMatch: (payload: MatchPayload, idempotencyKey?: string, confirmDuplicate?: string) =>
       request<{ match: Match }>("/api/matches", {
         method: "POST",
-        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+        headers: {
+          ...(idempotencyKey && { "Idempotency-Key": idempotencyKey }),
+          ...(confirmDuplicate && { "X-Confirm-Duplicate": confirmDuplicate }),
+        },
         body: JSON.stringify(payload),
       }),
     updateMatch: (id: string, payload: MatchPayload) =>

@@ -366,6 +366,49 @@ export function findMatch(db: D1Database, id: string) {
   return db.prepare(`${matchSelect} WHERE m.id = ?`).bind(id).first<MatchRow>();
 }
 
+export async function findDuplicateMatch(db: D1Database, input: MatchInput) {
+  const day = input.playedAt.slice(0, 10);
+  const { teamAPlayerIds: teamA, teamBPlayerIds: teamB } = input;
+  // Keep the date range indexable. Order by submission, not the time the game was played.
+  const { results } = await db
+    .prepare(
+      `${matchSelect}
+       WHERE ? IN (m.teamAPlayer1Id, m.teamAPlayer2Id, m.teamBPlayer1Id, m.teamBPlayer2Id)
+         AND m.playedAt >= ? AND m.playedAt < ?
+       ORDER BY m.createdAt DESC, m.rowid DESC`,
+    )
+    .bind(teamA[0], day, `${day}T24`)
+    .all<MatchRow>();
+
+  const samePair = (pair: string[], first: string, second: string) =>
+    (pair[0] === first && pair[1] === second) || (pair[0] === second && pair[1] === first);
+  const candidates = results.filter((row) => {
+    const [a, b] = teamA.includes(row.teamAPlayer1Id) ? [teamA, teamB] : [teamB, teamA];
+    return samePair(a, row.teamAPlayer1Id, row.teamAPlayer2Id) && samePair(b, row.teamBPlayer1Id, row.teamBPlayer2Id);
+  });
+  // D1 accepts up to 100 bound match IDs per query.
+  for (let i = 0; i < candidates.length; i += 100) {
+    const batch = candidates.slice(i, i + 100);
+    const sets = await listSetsForMatches(
+      db,
+      batch.map((row) => row.id),
+    );
+    for (const row of batch) {
+      const scores = sets.filter((set) => set.matchId === row.id);
+      if (scores.length !== input.sets.length) continue;
+      const flipped = teamB.includes(row.teamAPlayer1Id);
+      const sameScores = scores.every(({ teamAPoints, teamBPoints }, index) => {
+        const expected = input.sets[index];
+        return flipped
+          ? teamAPoints === expected.teamBPoints && teamBPoints === expected.teamAPoints
+          : teamAPoints === expected.teamAPoints && teamBPoints === expected.teamBPoints;
+      });
+      if (sameScores) return row;
+    }
+  }
+  return null;
+}
+
 type OrderKey = Pick<MatchRow, "playedAt" | "createdAt" | "id">;
 export async function loadReplayWindow(db: D1Database, start: OrderKey) {
   const key = [start.playedAt, start.createdAt, start.id];

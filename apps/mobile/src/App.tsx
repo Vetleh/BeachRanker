@@ -20,6 +20,7 @@ import {
 } from "react-native";
 import {
   createMatchSubmitter,
+  DuplicateMatchError,
   SubmissionStorageError,
   type Match,
   type MatchPayload,
@@ -57,7 +58,8 @@ import {
 import { AuthContext, apiBaseUrl, type AuthState, useAuth, useAuthContext } from "./features/auth/AuthProvider";
 import { mergeMatches } from "./features/data/matches";
 import { AppDataProvider, useDataContext } from "./features/data/DataProvider";
-import { LocaleContext, useLocale, useLocaleContext } from "./features/locale/LocaleProvider";
+import { LocaleContext, type LocaleState, useLocale, useLocaleContext } from "./features/locale/LocaleProvider";
+import { Chat } from "./features/assistant/Chat";
 import { Segmented } from "./components/Segmented";
 import Svg, { Polyline } from "react-native-svg";
 
@@ -68,7 +70,7 @@ type RankingsStackParamList = {
 
 type MatchesStackParamList = {
   MatchesHome: undefined;
-  MatchEditor: { matchId?: string };
+  MatchEditor: { match: Match };
 };
 
 type AddStackParamList = {
@@ -310,7 +312,7 @@ function RankingsNavigator() {
 }
 
 function RankingsScreen({ route, navigation }: NativeStackScreenProps<RankingsStackParamList, "RankingsHome">) {
-  const { rankings, loading } = useDataContext();
+  const { rankings, loading, revision, reload } = useDataContext();
   const { t } = useLocaleContext();
   const gender = route.params.gender;
   const [search, setSearch] = useState("");
@@ -319,7 +321,7 @@ function RankingsScreen({ route, navigation }: NativeStackScreenProps<RankingsSt
     (player) => player.gender === gender && player.name.toLowerCase().includes(query),
   );
 
-  if (loading) {
+  if (loading && !revision) {
     return <Centered label={t("loadingRankings")} />;
   }
 
@@ -356,6 +358,8 @@ function RankingsScreen({ route, navigation }: NativeStackScreenProps<RankingsSt
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         data={visibleRankings}
+        refreshing={loading}
+        onRefresh={reload}
         keyExtractor={(player) => player.id}
         renderItem={({ item }) => (
           <RankingRow player={item} onPress={() => navigation.navigate("PlayerProfile", { playerId: item.id })} />
@@ -417,10 +421,14 @@ function RankingRow({ player, onPress }: { player: Ranking; onPress: () => void 
 }
 
 function PlayerProfileScreen({ route }: NativeStackScreenProps<RankingsStackParamList, "PlayerProfile">) {
-  const { rankings } = useDataContext();
+  const { rankings, revision } = useDataContext();
   const { t } = useLocaleContext();
   const player = rankings.find((candidate) => candidate.id === route.params.playerId);
-  return player ? <PlayerProfile key={player.id} player={player} /> : <EmptyState label={t("playerNotFound")} />;
+  return player ? (
+    <PlayerProfile key={`${player.id}:${revision}`} player={player} />
+  ) : (
+    <EmptyState label={t("playerNotFound")} />
+  );
 }
 
 function PlayerProfile({ player }: { player: Ranking }) {
@@ -587,9 +595,41 @@ function MatchesNavigator() {
   );
 }
 
+function confirmMatch(action: "delete" | "rematch", match: Match, { t, dateLocale }: LocaleState) {
+  const deleting = action === "delete";
+  const details = [
+    new Date(match.playedAt).toLocaleDateString(dateLocale, { timeZone: "UTC" }),
+    `${t("teamA")}: ${match.teamA.map((player) => player.name).join(" / ")}`,
+    `${t("teamB")}: ${match.teamB.map((player) => player.name).join(" / ")}`,
+    formatScore(match.sets),
+    `${t("enteredBy")} ${match.enteredBy.displayName}`,
+  ].join("\n");
+  return new Promise<boolean>((resolve) => {
+    Alert.alert(
+      t(deleting ? "confirmDelete" : "confirmRematch"),
+      deleting ? details : `${t("duplicateResult")}\n\n${details}`,
+      [
+        { text: t("cancel"), style: "cancel", onPress: () => resolve(false) },
+        {
+          text: t(deleting ? "delete" : "saveRematch"),
+          style: deleting ? "destructive" : "default",
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+}
+
 function MatchesScreen({ navigation }: NativeStackScreenProps<MatchesStackParamList, "MatchesHome">) {
   const { user, api } = useAuthContext();
+  const locale = useLocaleContext();
+  const deleting = useRef(false);
+  const [deletePending, setDeletePending] = useState(false);
   const {
+    viewerPlayerId,
+    matchScope,
+    changeMatchScope,
     matches,
     matchesHasMore,
     loadingMoreMatches,
@@ -601,16 +641,35 @@ function MatchesScreen({ navigation }: NativeStackScreenProps<MatchesStackParamL
 
   return (
     <Screen scroll={false}>
+      {user?.role === "ADMIN" && viewerPlayerId && (
+        <Segmented
+          value={matchScope}
+          options={[
+            { label: locale.t("myMatches"), value: "mine" },
+            { label: locale.t("allMatches"), value: "all" },
+          ]}
+          onChange={changeMatchScope}
+        />
+      )}
       <MatchList
         matches={matches}
         hasMore={matchesHasMore}
         loadingMore={loadingMoreMatches}
         onLoadMore={loadMoreMatches}
-        canEdit={user?.role === "ADMIN" && !loading && !matchRefreshFailed}
-        onEdit={(match) => navigation.navigate("MatchEditor", { matchId: match.id })}
+        canEdit={user?.role === "ADMIN" && !loading && !matchRefreshFailed && !deletePending}
+        onEdit={(match) => navigation.navigate("MatchEditor", { match })}
         onDelete={async (match) => {
-          await api.deleteMatch(match.id);
-          await refreshAfterMatchChange();
+          if (deleting.current) return;
+          deleting.current = true;
+          try {
+            if (!(await confirmMatch("delete", match, locale))) return;
+            setDeletePending(true);
+            await api.deleteMatch(match.id);
+            await refreshAfterMatchChange();
+          } finally {
+            deleting.current = false;
+            setDeletePending(false);
+          }
         }}
       />
     </Screen>
@@ -631,8 +690,8 @@ function AddNavigator() {
 }
 
 function MatchEditorScreen({ route }: NativeStackScreenProps<MatchesStackParamList, "MatchEditor">) {
-  const { matches } = useDataContext();
-  return <MatchForm editingMatch={matches.find((match) => match.id === route.params.matchId)} />;
+  // The edited match may fall outside the first page after a refresh.
+  return <MatchForm editingMatch={route.params.match} />;
 }
 
 const submitNewMatch = createMatchSubmitter({
@@ -702,8 +761,9 @@ function QuickLog({ disabled, onPreview }: { disabled: boolean; onPreview: (draf
 function MatchForm({ editingMatch }: { editingMatch?: Match }) {
   const { api, user } = useAuthContext();
   const submitting = useRef(false);
-  const { players, matches, refreshAfterMatchChange } = useDataContext();
-  const { t } = useLocaleContext();
+  const { players, matches, refreshAfterMatchChange, viewerPlayerId } = useDataContext();
+  const locale = useLocaleContext();
+  const { t } = locale;
   const navigation = useNavigation();
   const [playedAt, setPlayedAt] = useState(() => dateFromPlayedAt(editingMatch?.playedAt));
   const [teamAPlayerIds, setTeamAPlayerIds] = useState(
@@ -767,7 +827,13 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
       if (editingMatch) {
         await api.updateMatch(editingMatch.id, payload);
       } else {
-        await submitNewMatch(user.id, payload, api.createMatch);
+        try {
+          await submitNewMatch(user.id, payload, api.createMatch);
+        } catch (error) {
+          if (!(error instanceof DuplicateMatchError)) throw error;
+          if (!(await confirmMatch("rematch", error.match, locale))) return;
+          await submitNewMatch(user.id, payload, (intent, key) => api.createMatch(intent, key, error.match.id));
+        }
       }
     } catch (error) {
       const message =
@@ -798,19 +864,36 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
     await refreshAfterMatchChange();
   }
 
+  function preview(draft: MatchDraft) {
+    setPlayedAt(dateFromPlayedAt(draft.playedOn));
+    setTeamAPlayerIds(draft.teamAPlayerIds);
+    setTeamBPlayerIds(draft.teamBPlayerIds);
+    setSets(draft.sets);
+    setIsRanked(draft.isRanked);
+  }
+
   return (
     <Screen compactTop>
       {!editingMatch && (
-        <QuickLog
-          disabled={busy}
-          onPreview={(draft) => {
-            setPlayedAt(dateFromPlayedAt(draft.playedOn));
-            setTeamAPlayerIds(draft.teamAPlayerIds);
-            setTeamBPlayerIds(draft.teamBPlayerIds);
-            setSets(draft.sets);
-            setIsRanked(draft.isRanked);
-          }}
-        />
+        <>
+          <QuickLog disabled={busy} onPreview={preview} />
+          <Chat
+            key={user?.id}
+            disabled={busy}
+            players={players}
+            viewerPlayerId={viewerPlayerId}
+            language={locale.language}
+            chat={api.chat}
+            onPreview={(draft) => {
+              if (selected.some(Boolean) || sets.some((s) => s.teamAPoints !== "" || s.teamBPoints !== "")) {
+                Alert.alert(t("chatReplace"), undefined, [
+                  { text: t("cancel"), style: "cancel" },
+                  { text: t("quickLogPreview"), onPress: () => preview(draft) },
+                ]);
+              } else preview(draft);
+            }}
+          />
+        </>
       )}
       <DateField key={playedOn} label={t("playedOn")} value={playedAt} onChange={setPlayedAt} />
       {teamAPlayerIds.map((value, index) => (
@@ -907,7 +990,9 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
         disabled={busy}
         onPress={() => void submit(false)}
       />
-      {!editingMatch && <SecondaryButton label={t("saveAndKeepTeams")} disabled={busy} onPress={() => submit(true)} />}
+      {!editingMatch && (
+        <SecondaryButton label={t("saveAndKeepTeams")} disabled={busy} onPress={() => void submit(true)} />
+      )}
     </Screen>
   );
 }
@@ -1079,9 +1164,12 @@ function MatchList({
   onLoadMore?: () => Promise<void>;
 }) {
   const { t, dateLocale } = useLocaleContext();
+  const { loading, reload } = useDataContext();
   return (
     <FlatList
       style={styles.list}
+      refreshing={loading}
+      onRefresh={reload}
       ListHeaderComponent={header}
       ListEmptyComponent={loadFailed ? null : <EmptyState label={t("noMatchesFound")} />}
       data={matches}
@@ -1107,7 +1195,7 @@ function MatchList({
               <SecondaryButton
                 label={t("delete")}
                 onPress={() =>
-                  onDelete?.(item).catch((error: Error) => Alert.alert(t("couldNotDeleteMatch"), error.message))
+                  void onDelete?.(item).catch((error: Error) => Alert.alert(t("couldNotDeleteMatch"), error.message))
                 }
               />
             </View>

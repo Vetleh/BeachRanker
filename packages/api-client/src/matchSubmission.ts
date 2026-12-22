@@ -1,4 +1,10 @@
-import type { MatchPayload } from "./types.js";
+import type { Match, MatchPayload } from "./types.js";
+
+export class DuplicateMatchError extends Error {
+  constructor(public readonly match: Match) {
+    super("This result has already been recorded.");
+  }
+}
 
 type SubmissionStore = {
   slot: (signature: string) => string;

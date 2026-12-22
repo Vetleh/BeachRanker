@@ -1,7 +1,33 @@
 {
+  "assistant": {
+    "chatTitle": "Chat",
+    "chatEmpty": "Ask anything or describe a match to review.",
+    "chatHint": "Messages go to AI. Recognized results open locally for review.",
+    "chatMessage": "Message",
+    "chatStats": "Include standings and my last 5 matches",
+    "chatError": "No reply. Try again in a minute.",
+    "chatClear": "New chat",
+    "chatSend": "Send",
+    "chatWait": "Thinking…",
+    "chatReplace": "Replace your unfinished match with this draft?",
+    "close": "Close",
+    "mcp": "External MCP",
+    "scope": "Connect a trusted assistant to standings, player statistics and your matches. It can prepare drafts, never save results.",
+    "issue": "Create access token",
+    "token": "Copy now. This token is shown only once.",
+    "revoke": "Revoke access",
+    "expires": "Expires {date} or when you sign out.",
+    "confirm": "Disconnect the assistant and discard its pending draft?",
+    "failed": "Could not connect. Try again.",
+    "review": "Review MCP draft",
+    "missing": "This draft is no longer available for this account.",
+    "discard": "Discard",
+    "endpoint": "Streamable HTTP endpoint"
+  },
   "app": {
     "tagline": "Individual Elo for beach volleyball doubles",
     "loading": "Loading BeachRanker...",
+    "refresh": "Refresh",
     "language": "Language",
     "english": "English",
     "norwegian": "Norwegian",
@@ -52,6 +78,7 @@
   },
   "matches": {
     "myTitle": "My Matches",
+    "all": "All matches",
     "mySubtitle": "{count} matches you played in",
     "historyTitle": "Match History",
     "historySubtitle": "{count} saved matches",
@@ -146,10 +173,12 @@
     "saveAndKeepTeams": "Save and keep teams",
     "rotatePartners": "Rotate partners",
     "clearTeams": "Clear teams",
+    "discardDraft": "Discard draft",
     "saveCorrection": "Save correction",
     "saving": "Saving...",
     "saved": "Match saved. Ready for another match.",
     "duplicateWarning": "A match with these four players already exists on this date.",
+    "confirmRematch": "This result is already recorded:\n{teamA} vs {teamB}\n{scores}\n{enteredBy}\n\nSave a separate rematch?",
     "countForRanking": "Count this match toward the rankings",
     "ranked": "Ranked",
     "unranked": "Unranked",
@@ -200,6 +229,7 @@
     "loadMore": "Could not load more matches. Try again.",
     "deleteMatch": "Could not delete this match.",
     "refreshAfterChange": "Change saved. The list could not be refreshed.",
+    "refresh": "Could not refresh rankings and matches. The results may be out of date.",
     "retry": "Retry"
   }
 }

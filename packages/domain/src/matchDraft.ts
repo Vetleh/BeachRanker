@@ -84,10 +84,20 @@ export function parseMatchDraft(
   if (!playedOn) return { error: "date" };
   const scoreStart = text.search(/\d/);
   if (scoreStart < 0) return { error: "scores" };
-  const teams = text
+  let matchup = text
     .slice(0, scoreStart)
     .replace(/[,.:]? ?$/, "")
-    .split(/ (vant mot|slo|tapte mot|mot|beat|won against|won over|lost to|against|vs\.?|versus) /);
+    .replace(/,? (?:med|with|by)(?: a score of)?$/, "");
+  let scores = text.slice(scoreStart);
+  // In “lost 17 to 21 to …”, only the connector after the last digit introduces the opponents.
+  const inline = scores.match(/^(.*\d),? ((?:mot|over|for|against|to|vs\.?|versus) [^\d]+)$/);
+  if (inline && / (?:vant|tapte|won|lost)$/.test(matchup)) {
+    scores = inline[1];
+    matchup += ` ${inline[2]}`;
+  }
+  const teams = matchup.split(
+    / (vant (?:mot|over)|slo|tapte (?:mot|for)|mot|beat|won (?:against|over|vs\.?|versus)|lost (?:to|against|vs\.?|versus)|against|vs\.?|versus) /,
+  );
   if (teams.length !== 3) return { error: "format" };
   const [first, outcome, second] = teams;
   const partners = / (?:and|og) | ?[&+/] ?/;
@@ -106,7 +116,7 @@ export function parseMatchDraft(
 
   if (new Set(lineup.map((player) => player.id)).size !== 4) return { error: "player" };
   const isRanked = !training && new Set(lineup.map((player) => player.gender)).size === 1;
-  const sets = parseSets(text.slice(scoreStart), isRanked);
+  const sets = parseSets(scores, isRanked);
   const winner = sets && deriveWinnerFromSets(sets);
   if (!sets || !winner) return { error: "scores" };
   if ((winner === "A" && /^(lost|tapte)/.test(outcome)) || (winner === "B" && /^(beat|won|vant|slo)/.test(outcome))) {

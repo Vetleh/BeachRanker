@@ -1,6 +1,6 @@
-export { createMatchSubmitter, SubmissionStorageError } from "./matchSubmission.js";
+export { createMatchSubmitter, DuplicateMatchError, SubmissionStorageError } from "./matchSubmission.js";
 export { createBeachRankerApi } from "./client.js";
-export type { ApiClientOptions, ApiRequestOptions, LoginResponse } from "./client.js";
+export type { ApiClientOptions, ApiRequestOptions, LoginResponse, ChatMessage, PendingDraft } from "./client.js";
 export type {
   CreateUserPayload,
   Match,

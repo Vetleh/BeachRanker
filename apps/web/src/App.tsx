@@ -1,5 +1,16 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CalendarPlus, History, LogOut, Shield, Trophy, UserRound, Users, Volleyball } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarPlus,
+  History,
+  LogOut,
+  RefreshCw,
+  Shield,
+  Trophy,
+  UserRound,
+  Users,
+  Volleyball,
+} from "lucide-react";
 import { api, type MatchPayload } from "./api";
 import { translate, type Language, type TranslationPath } from "./i18n";
 import { getActiveTab, useBrowserRoute, type Tab } from "./router";
@@ -8,7 +19,7 @@ import { deriveWinner } from "./score";
 import type { Match, Player, PlayerGender, PlayerInsights, Ranking, Role, User } from "./types";
 import { RankingsView, type RankingFilters } from "./features/rankings/RankingsView";
 import { useAppData } from "./useAppData";
-import { createMatchSubmitter, SubmissionStorageError } from "@beach-ranker/api-client";
+import { createMatchSubmitter, DuplicateMatchError, SubmissionStorageError } from "@beach-ranker/api-client";
 import {
   hasLiveRank,
   hasSameDayLineup,
@@ -17,14 +28,12 @@ import {
   rotatePartners,
   validateMatchSets,
 } from "@beach-ranker/domain";
+import { Chat } from "./features/assistant/Chat";
+import { McpSettings } from "./features/assistant/McpSettings";
+import { ExternalDraft } from "./features/assistant/ExternalDraft";
 import { QuickLog } from "./features/matches/QuickLog";
-import {
-  emptySets,
-  normalizeSets,
-  parseEditableScore,
-  type EditableMatchSet,
-  type ScoreField,
-} from "./features/matches/model";
+import { initialFields, readDraft, storeDraft, type MatchFields } from "./features/matches/draft";
+import { emptySets, normalizeSets, parseEditableScore, type ScoreField } from "./features/matches/model";
 
 export function App() {
   const [language, setLanguage] = useState<Language>(() => {
@@ -33,9 +42,8 @@ export function App() {
   });
   const [rankingFilters, setRankingFilters] = useState<RankingFilters>({ search: "", sort: "rank" });
   const [route, navigate] = useBrowserRoute();
+  const [previewKey, setPreviewKey] = useState(0);
   const [error, setError] = useState("");
-  const [refreshFailed, setRefreshFailed] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const showError = useCallback((message: string) => setError(message), []);
   const {
     loading,
@@ -50,17 +58,19 @@ export function App() {
     profileInsights,
     profileInsightsLoading,
     refreshData,
+    refreshFailed,
+    refreshing,
     logout,
     loadProfileMatches,
     loadProfileInsights,
-  } = useAppData(showError);
+  } = useAppData(showError, route.path);
   const { matches, knownMatches } = history;
   const t = (path: TranslationPath, values?: Record<string, string | number>) => translate(language, path, values);
   const activeTab = getActiveTab(route);
   const profilePlayerId = route.name === "player" ? route.playerId : "";
   const selectedProfile = profilePlayerId ? (rankings.find((player) => player.id === profilePlayerId) ?? null) : null;
   const viewer = rankings.find((row) => row.id === viewerPlayerId);
-  const showAllMatches = user?.role === "ADMIN" && !viewer;
+  const showAllMatches = user?.role === "ADMIN" && (!viewerPlayerId || history.filters.scope === "all");
   const rankingPath =
     route.name === "rankings"
       ? route.path
@@ -78,21 +88,13 @@ export function App() {
     storeLanguage(nextLanguage);
   }
 
-  async function refreshAfterChange() {
-    setRefreshing(true);
-    try {
-      await refreshData();
-      setRefreshFailed(false);
-    } catch {
-      setRefreshFailed(true);
-    } finally {
-      setRefreshing(false);
-    }
+  function refreshAfterChange() {
+    return refreshData("change");
   }
 
   async function handleLogout() {
     await logout();
-    setRefreshFailed(false);
+    if (user) storeDraft(user.id, null);
     setRankingFilters({ search: "", sort: "rank" });
     setError("");
     navigate("/rankings", { replace: true });
@@ -152,6 +154,30 @@ export function App() {
           <h1>BeachRanker</h1>
         </div>
         <div className="session">
+          <Chat
+            key={user.id}
+            language={language}
+            players={players}
+            viewerPlayerId={viewerPlayerId}
+            onPreview={({ playedOn, ...draft }) => {
+              if ((editingMatch || readDraft(user.id)) && !window.confirm(t("assistant.chatReplace"))) return false;
+              storeDraft(user.id, { ...draft, playedAt: playedOn });
+              setPreviewKey((key) => key + 1);
+              navigate("/matches/new");
+            }}
+          />
+          {(route.name === "rankings" || route.name === "matches") && (
+            <button
+              className="icon-button"
+              type="button"
+              aria-label={t("app.refresh")}
+              title={t("app.refresh")}
+              disabled={refreshing}
+              onClick={() => void refreshData()}
+            >
+              <RefreshCw size={18} />
+            </button>
+          )}
           <button
             className="icon-button"
             aria-current={route.name === "account" ? "page" : undefined}
@@ -194,8 +220,8 @@ export function App() {
 
       {refreshFailed && (
         <div className="alert refresh-alert" role="alert">
-          {t("errors.refreshAfterChange")}
-          <button type="button" disabled={refreshing} onClick={() => void refreshAfterChange()}>
+          {t(refreshFailed === "change" ? "errors.refreshAfterChange" : "errors.refresh")}
+          <button type="button" disabled={refreshing} onClick={() => void refreshData(refreshFailed)}>
             {t("errors.retry")}
           </button>
         </div>
@@ -223,6 +249,7 @@ export function App() {
                 : t(matches.length === 1 ? "matches.onePlayed" : "matches.mySubtitle", { count: matches.length })
             }
             canEdit={user.role === "ADMIN"}
+            canSwitchScope={user.role === "ADMIN" && Boolean(viewerPlayerId)}
             t={t}
             onEdit={(match) => navigate(`/matches/${match.id}/edit`)}
             onDelete={async (matchId) => {
@@ -264,7 +291,7 @@ export function App() {
             </section>
           ) : (
             <MatchForm
-              key={editingMatch?.id ?? "new"}
+              key={`${user.id}:${editingMatch?.id ?? previewKey}`}
               userId={user.id}
               players={players}
               viewerPlayerId={viewerPlayerId}
@@ -395,6 +422,7 @@ function AccountView({
       <section className="surface account-card">
         <h2>{t("account.preferences")}</h2>
         <LanguageSelect language={language} onChange={onLanguageChange} t={t} />
+        <McpSettings language={language} />
       </section>
       <section className="surface account-card">
         <button className="secondary-button" type="button" onClick={() => void onLogout()}>
@@ -485,6 +513,7 @@ function MatchesView({
   title,
   subtitle,
   canEdit,
+  canSwitchScope,
   t,
   onEdit,
   onDelete,
@@ -493,13 +522,15 @@ function MatchesView({
   title?: string;
   subtitle?: string;
   canEdit: boolean;
+  canSwitchScope?: boolean;
   t: Translator;
   onEdit: (match: Match) => void;
   onDelete: (matchId: string) => Promise<void>;
 }) {
   const [busyMatchId, setBusyMatchId] = useState("");
   const { matches, hasMore, filters, changeFilters, loading, failed, invalidRange, loadMore } = history;
-  const { search = "", fromDate = "", toDate = "", rating } = filters;
+  const { scope, ...criteria } = filters;
+  const { search = "", fromDate = "", toDate = "", rating } = criteria;
   const [actionError, setActionError] = useState("");
   const filtered = Boolean(search.trim() || fromDate || toDate || rating);
 
@@ -521,11 +552,31 @@ function MatchesView({
           </p>
         </div>
         {filtered && (
-          <button type="button" onClick={() => changeFilters({})}>
+          <button type="button" onClick={() => changeFilters(scope ? { scope } : {})}>
             {t("filters.clear")}
           </button>
         )}
       </div>
+      {canSwitchScope && (
+        <div className="ranking-toggle" role="group" aria-label={t("matches.historyTitle")}>
+          <button
+            type="button"
+            className={!scope ? "active" : ""}
+            aria-pressed={!scope}
+            onClick={() => changeFilters(criteria)}
+          >
+            {t("matches.myTitle")}
+          </button>
+          <button
+            type="button"
+            className={scope ? "active" : ""}
+            aria-pressed={scope === "all"}
+            onClick={() => changeFilters({ ...criteria, scope: "all" })}
+          >
+            {t("matches.all")}
+          </button>
+        </div>
+      )}
       <div className="filter-bar match-filters">
         <label>
           {t("filters.searchMatches")}
@@ -803,6 +854,17 @@ const submitNewMatch = createMatchSubmitter({
   remove: (slot) => window.localStorage.removeItem(slot),
 });
 
+function confirmRematch(match: Match, t: Translator) {
+  return window.confirm(
+    t("matchForm.confirmRematch", {
+      teamA: match.teamA.map((player) => player.name).join(" / "),
+      teamB: match.teamB.map((player) => player.name).join(" / "),
+      scores: match.sets.map((set) => `${set.teamAPoints}–${set.teamBPoints}`).join(", "),
+      enteredBy: t("matches.enteredBy", { name: match.enteredBy.displayName }),
+    }),
+  );
+}
+
 function MatchForm({
   userId,
   players,
@@ -823,30 +885,20 @@ function MatchForm({
   onSaved: (stayOnForm?: boolean) => Promise<void>;
 }) {
   const activePlayers = useMemo(() => players.filter((player) => player.active), [players]);
-  const [playedAt, setPlayedAt] = useState(() => {
-    const today = new Date();
-    return new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  });
-  const [teamAPlayerIds, setTeamAPlayerIds] = useState<string[]>(["", ""]);
-  const [teamBPlayerIds, setTeamBPlayerIds] = useState<string[]>(["", ""]);
-  const [sets, setSets] = useState<EditableMatchSet[]>(emptySets);
-  const [isRanked, setIsRanked] = useState(true);
+  // Snapshot a correction once: refreshing the same match must not reset edits.
+  const [fields, setFields] = useState(() => (editingMatch ? initialFields(editingMatch) : readDraft(userId)));
+  const [defaults] = useState(() => initialFields());
+  const { playedAt, teamAPlayerIds, teamBPlayerIds, sets, isRanked } = fields ?? defaults;
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
 
-  useEffect(() => {
-    if (!editingMatch) {
-      return;
-    }
-
-    setPlayedAt(editingMatch.playedAt.slice(0, 10));
-    setTeamAPlayerIds(editingMatch.teamA.map((player) => player.id));
-    setTeamBPlayerIds(editingMatch.teamB.map((player) => player.id));
-    setSets(editingMatch.sets.map((set) => ({ teamAPoints: set.teamAPoints, teamBPoints: set.teamBPoints })));
-    setIsRanked(editingMatch.isRanked);
-  }, [editingMatch]);
+  function updateFields(changes: Partial<MatchFields> | null) {
+    const next = changes && { ...(fields ?? defaults), ...changes };
+    setFields(next);
+    if (!editingMatch) storeDraft(userId, next);
+  }
 
   const numericSets = useMemo(() => normalizeSets(sets), [sets]);
   const isTiebreak = sets.length >= 3;
@@ -866,14 +918,13 @@ function MatchForm({
       return;
     }
 
-    const setter = team === "A" ? setTeamAPlayerIds : setTeamBPlayerIds;
-    setter((current) => current.map((value, currentIndex) => (currentIndex === index ? playerId : value)));
+    const ids = [...(team === "A" ? teamAPlayerIds : teamBPlayerIds)];
+    ids[index] = playerId;
+    updateFields(team === "A" ? { teamAPlayerIds: ids } : { teamBPlayerIds: ids });
   }
 
   function updateSet(index: number, key: ScoreField, value: string) {
-    setSets((current) =>
-      current.map((set, currentIndex) => (currentIndex === index ? { ...set, [key]: parseEditableScore(value) } : set)),
-    );
+    updateFields({ sets: sets.map((set, i) => (i === index ? { ...set, [key]: parseEditableScore(value) } : set)) });
   }
 
   async function save(addAnother: boolean) {
@@ -918,13 +969,15 @@ function MatchForm({
       if (editingMatch) {
         await api.updateMatch(editingMatch.id, payload);
       } else {
-        await submitNewMatch(userId, payload, api.createMatch);
-      }
-      if (!editingMatch && addAnother) {
-        setTeamAPlayerIds(payload.teamAPlayerIds);
-        setTeamBPlayerIds(payload.teamBPlayerIds);
-        setSets(emptySets);
-        setSuccess(t("matchForm.saved"));
+        try {
+          await submitNewMatch(userId, payload, api.createMatch);
+        } catch (error) {
+          if (!(error instanceof DuplicateMatchError)) throw error;
+          if (!confirmRematch(error.match, t)) return;
+          await submitNewMatch(userId, payload, (payload, key) => api.createMatch(payload, key, error.match.id));
+        }
+        updateFields(addAnother ? { sets: emptySets } : null);
+        if (addAnother) setSuccess(t("matchForm.saved"));
       }
       await onSaved(Boolean(!editingMatch && addAnother));
     } catch (err) {
@@ -953,12 +1006,41 @@ function MatchForm({
           <h2>{editingMatch ? t("matchForm.correctTitle") : t("matchForm.addTitle")}</h2>
           <p>{winner ? t("matchForm.winner", { team: winner }) : t("matchForm.instructions")}</p>
         </div>
+        {!editingMatch && fields && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              updateFields(null);
+              setError("");
+              setSuccess("");
+            }}
+          >
+            {t("matchForm.discardDraft")}
+          </button>
+        )}
         {editingMatch && (
           <button type="button" onClick={onCancelEdit}>
             {t("matchForm.cancelEdit")}
           </button>
         )}
       </div>
+      {!editingMatch && window.location.hash.startsWith("#review=") && (
+        <ExternalDraft
+          key={window.location.hash}
+          id={window.location.hash.slice(8)}
+          players={players}
+          t={t}
+          disabled={saving}
+          onPreview={({ playedOn, ...draft }) => {
+            if (fields && !window.confirm(t("assistant.chatReplace"))) return false;
+            updateFields({ ...draft, playedAt: playedOn });
+            setError("");
+            setSuccess("");
+            return true;
+          }}
+        />
+      )}
       {!editingMatch && (
         <QuickLog
           t={t}
@@ -966,11 +1048,13 @@ function MatchForm({
           viewerPlayerId={viewerPlayerId}
           disabled={saving}
           onPreview={(draft) => {
-            setPlayedAt(draft.playedOn);
-            setTeamAPlayerIds(draft.teamAPlayerIds);
-            setTeamBPlayerIds(draft.teamBPlayerIds);
-            setSets(draft.sets);
-            setIsRanked(draft.isRanked);
+            updateFields({
+              playedAt: draft.playedOn,
+              teamAPlayerIds: draft.teamAPlayerIds,
+              teamBPlayerIds: draft.teamBPlayerIds,
+              sets: draft.sets,
+              isRanked: draft.isRanked,
+            });
             setError("");
             setSuccess("");
           }}
@@ -979,7 +1063,7 @@ function MatchForm({
       <form className="match-form" onSubmit={submit} noValidate>
         <label>
           {t("matchForm.playedOn")}
-          <input value={playedAt} onChange={(event) => setPlayedAt(event.target.value)} type="date" />
+          <input value={playedAt} onChange={(event) => updateFields({ playedAt: event.target.value })} type="date" />
         </label>
         <div className="team-grid">
           <fieldset>
@@ -1046,39 +1130,24 @@ function MatchForm({
             <button
               type="button"
               disabled={sets.length >= 3}
-              onClick={() => setSets((current) => [...current, { teamAPoints: "", teamBPoints: "" }])}
+              onClick={() => updateFields({ sets: [...sets, { teamAPoints: "", teamBPoints: "" }] })}
             >
               {t("matchForm.addSet")}
             </button>
-            <button
-              type="button"
-              onClick={() => setSets((current) => current.slice(0, -1))}
-              disabled={sets.length <= 1}
-            >
+            <button type="button" onClick={() => updateFields({ sets: sets.slice(0, -1) })} disabled={sets.length <= 1}>
               {t("matchForm.removeSet")}
             </button>
           </div>
         </div>
         {rotation && (
           <div className="inline-actions">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => {
-                setTeamAPlayerIds(rotation.teamAPlayerIds);
-                setTeamBPlayerIds(rotation.teamBPlayerIds);
-              }}
-            >
+            <button type="button" disabled={saving} onClick={() => updateFields(rotation)}>
               {t("matchForm.rotatePartners")}
             </button>
             <button
               type="button"
               disabled={saving}
-              onClick={() => {
-                setTeamAPlayerIds(["", ""]);
-                setTeamBPlayerIds(["", ""]);
-                setIsRanked(true);
-              }}
+              onClick={() => updateFields({ teamAPlayerIds: ["", ""], teamBPlayerIds: ["", ""], isRanked: true })}
             >
               {t("matchForm.clearTeams")}
             </button>
@@ -1100,7 +1169,7 @@ function MatchForm({
             className={countsForRanking ? "active" : ""}
             type="button"
             aria-pressed={countsForRanking}
-            onClick={() => setIsRanked(true)}
+            onClick={() => updateFields({ isRanked: true })}
           >
             {t("matchForm.ranked")}
           </button>
@@ -1108,7 +1177,7 @@ function MatchForm({
             className={!countsForRanking ? "active" : ""}
             type="button"
             aria-pressed={!countsForRanking}
-            onClick={() => setIsRanked(false)}
+            onClick={() => updateFields({ isRanked: false })}
           >
             {t("matchForm.unranked")}
           </button>

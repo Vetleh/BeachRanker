@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert } from "react-native";
-import type { Match, Ranking } from "@beach-ranker/api-client";
+import { Alert, AppState } from "react-native";
+import { DuplicateMatchError, type Match, type Ranking } from "@beach-ranker/api-client";
 import * as SecureStore from "expo-secure-store";
 import App from "../App";
 
@@ -61,11 +61,11 @@ const match: Match = {
 };
 const mockUser = { id: "user-1", role: "PLAYER" };
 const mockApi = {
-  rankings: async () => ({ rankings, viewerPlayerId: "a" }),
-  players: async () => ({ players: rankings }),
+  rankings: jest.fn(async () => ({ rankings, viewerPlayerId: "a" })),
+  players: jest.fn(async () => ({ players: rankings })),
   matches: jest.fn<
     Promise<{ matches: Match[]; hasMore: boolean }>,
-    [string?, { limit: number; offset: number }?, { signal?: AbortSignal }?]
+    [string?, { limit: number; offset: number; scope?: "all" }?, { signal?: AbortSignal }?]
   >(),
   playerInsights: jest.fn().mockResolvedValue({
     insights: {
@@ -267,6 +267,48 @@ it("reuses a pending submission key from SecureStore only for that user until su
   }
 });
 
+it("keeps a cancelled duplicate draft and confirms a rematch once with the original submission key", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    const duplicate = new DuplicateMatchError({
+      ...match,
+      teamB: [rankings[3], rankings[5]].map((member) => ({ ...member, delta: 0 })),
+      sets: [1, 2].map(() => ({ teamAPoints: 21, teamBPoints: 0 })),
+    });
+    await selectMixedTeams();
+    await enterSetScores();
+    mockApi.createMatch.mockRejectedValueOnce(duplicate);
+    await fireEvent.press(screen.getByText("Lagre kamp"));
+    expect(mockApi.createMatch).toHaveBeenCalledTimes(1);
+    const [title, details, buttons] = alert.mock.calls[0];
+    expect(title).toBe("Er dette en ny kamp?");
+    expect(details).toMatch(/Anders \/ Bjørn[\s\S]*Carl \/ Carla[\s\S]*21-0, 21-0[\s\S]*Registrert av Admin/);
+    expect(buttons?.[0]).toMatchObject({ text: "Avbryt", style: "cancel" });
+    await act(async () => buttons?.[0].onPress?.());
+    expect(mockApi.createMatch).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Sett 2, Lag B")).toHaveDisplayValue("0");
+    expect(screen.getByText("Carla")).toBeTruthy();
+    mockApi.createMatch.mockRejectedValueOnce(duplicate);
+    await fireEvent.press(screen.getByText("Lagre og behold lagene"));
+    const confirm = alert.mock.calls[1][2]?.[1];
+    expect(confirm?.text).toBe("Lagre som ny kamp");
+    await act(async () => {
+      confirm?.onPress?.();
+      confirm?.onPress?.();
+    });
+    const [payload, key] = mockApi.createMatch.mock.calls[0];
+    expect(mockApi.createMatch.mock.calls.slice(1)).toEqual([
+      [payload, key],
+      [payload, key, match.id],
+    ]);
+    expect(mockStorage.size).toBe(0);
+    expect(screen.getByText("Carla")).toBeTruthy();
+    expect(screen.getAllByDisplayValue("")).toHaveLength(4);
+  } finally {
+    alert.mockRestore();
+  }
+});
+
 it("disables repeat taps while a submission is pending", async () => {
   await selectMixedTeams();
   await enterSetScores();
@@ -363,6 +405,153 @@ it("explains why mixed divisions cannot count and submits an unranked match", as
   );
 });
 
+async function openHistory() {
+  await render(<App />);
+  await screen.findByText("Anders");
+  await fireEvent.press(screen.getByText("Kamper"));
+}
+
+async function resumeApp() {
+  const change = jest.mocked(AppState.addEventListener).mock.calls.find(([type]) => type === "change")?.[1];
+  await act(async () => {
+    change?.("background");
+    change?.("inactive");
+    change?.("active");
+    change?.("active");
+  });
+}
+
+it("refreshes on resume without losing draft teams or scores and detaches on unmount", async () => {
+  const remove = jest.fn();
+  jest.mocked(AppState.addEventListener).mockReturnValueOnce({ remove });
+  await selectMixedTeams();
+  await enterSetScores();
+  await resumeApp();
+  expect(mockApi.rankings).toHaveBeenCalledTimes(2);
+  expect(mockApi.players).toHaveBeenCalledTimes(2);
+  expect(mockApi.matches).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("Carla")).toBeTruthy();
+  expect(screen.getByLabelText("Sett 1, Lag A")).toHaveDisplayValue("21");
+  expect(mockApi.createMatch).not.toHaveBeenCalled();
+  await screen.unmount();
+  expect(remove).toHaveBeenCalled();
+});
+
+it("keeps the original update target when the resumed page no longer contains the edited match", async () => {
+  mockUser.role = "ADMIN";
+  mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: false });
+  await openHistory();
+  await fireEvent.press(screen.getByText("Rediger"));
+  await fireEvent.changeText(screen.getByLabelText("Sett 1, Lag B"), "16");
+  await resumeApp();
+  expect(mockApi.matches).toHaveBeenCalledTimes(2);
+  await fireEvent.press(screen.getByText("Lagre korrigering"));
+  expect(mockApi.updateMatch).toHaveBeenCalledWith(
+    match.id,
+    expect.objectContaining({ sets: [{ teamAPoints: 21, teamBPoints: 16 }] }),
+  );
+  expect(mockApi.createMatch).not.toHaveBeenCalled();
+});
+
+it("pulls fresh rankings, match history and profile data", async () => {
+  await render(<App />);
+  const row = await screen.findByText("Anders");
+  mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: false });
+  await fireEvent(row, "refresh");
+  expect(mockApi.rankings).toHaveBeenCalledTimes(2);
+  await fireEvent.press(screen.getByText("Kamper"));
+  await fireEvent(screen.getByText(/Registrert av Admin/), "refresh");
+  expect(screen.getByText("Ingen kamper funnet.")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Rangering"));
+  await fireEvent.press(screen.getByText("Anders"));
+  await fireEvent(screen.getByText("Ingen kamper funnet."), "refresh");
+  expect(mockApi.playerInsights).toHaveBeenCalledTimes(2);
+  expect(mockApi.matches.mock.calls.at(-1)?.[0]).toBe("a");
+});
+
+it("lets linked admins page all matches and correct another player's match without losing scope", async () => {
+  mockUser.role = "ADMIN";
+  await openHistory();
+  expect(mockApi.matches.mock.calls[0].slice(0, 2)).toEqual([undefined, { limit: 200, offset: 0 }]);
+  expect(screen.getByRole("button", { name: "Mine kamper", selected: true })).toBeTruthy();
+  const other = {
+    ...match,
+    id: "other",
+    teamA: [{ id: "g", name: "Geir", delta: 10 }, match.teamA[1]],
+    enteredBy: { id: "user-2", displayName: "Geir" },
+  };
+  mockApi.matches.mockResolvedValueOnce({ matches: [other], hasMore: true });
+  await fireEvent.press(screen.getByText("Alle kamper"));
+  expect(screen.getByText(/Registrert av Geir/)).toBeTruthy();
+  mockApi.matches.mockResolvedValueOnce({ matches: [other, match], hasMore: true });
+  await fireEvent.press(screen.getByText("Last flere"));
+  expect(screen.getAllByText("Rediger")).toHaveLength(2);
+  await fireEvent.press(screen.getByText("Last flere"));
+  await fireEvent.press(screen.getAllByText("Rediger")[0]);
+  await fireEvent.changeText(screen.getByLabelText("Sett 1, Lag B"), "17");
+  await fireEvent.press(screen.getByText("Lagre korrigering"));
+  expect(mockApi.updateMatch).toHaveBeenCalledWith("other", expect.objectContaining({ teamAPlayerIds: ["g", "b"] }));
+  expect(mockApi.matches.mock.calls.slice(1).map(([id, page]) => [id, page])).toEqual(
+    [0, 1, 3, 0].map((offset) => [undefined, { limit: 200, offset, scope: "all" }]),
+  );
+  await fireEvent.press(screen.getByText("Mine kamper"));
+  expect(mockApi.matches.mock.calls.at(-1)?.[1]).toEqual({ limit: 200, offset: 0 });
+});
+
+it("never offers the all-matches scope or corrections to a player", async () => {
+  mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: true });
+  await openHistory();
+  expect(screen.queryByText("Alle kamper")).toBeNull();
+  expect(screen.queryByText("Rediger")).toBeNull();
+  await fireEvent.press(screen.getByText("Last flere"));
+  expect(mockApi.matches.mock.calls[1][1]).toEqual({ limit: 200, offset: 1 });
+});
+
+it.each(["switch", "resume"])("ignores a late all-matches page after a %s", async (action) => {
+  mockUser.role = "ADMIN";
+  await openHistory();
+  mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: true });
+  await fireEvent.press(screen.getByText("Alle kamper"));
+  let finish!: () => void;
+  mockApi.matches.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ matches: [{ ...match, id: "late" }], hasMore: true });
+      }),
+  );
+  await fireEvent.press(screen.getByText("Last flere"));
+  if (action === "switch") {
+    await fireEvent.press(screen.getByText("Mine kamper"));
+  } else {
+    await resumeApp();
+    expect(mockApi.matches.mock.calls.at(-1)?.[1]).toEqual({ limit: 200, offset: 0, scope: "all" });
+  }
+  await act(async () => finish());
+  expect(screen.getByText("Ingen kamper funnet.")).toBeTruthy();
+  expect(screen.queryByText("Last flere")).toBeNull();
+});
+
+it("identifies the match before deleting and allows cancellation without a write", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    mockUser.role = "ADMIN";
+    mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: false });
+    await openHistory();
+    await fireEvent.press(screen.getByText("Slett"));
+    expect(mockApi.deleteMatch).not.toHaveBeenCalled();
+    const [title, message, buttons] = alert.mock.calls[0];
+    expect(title).toBe("Slett kampen?");
+    expect(message).toMatch(/Anders \/ Bjørn[\s\S]*David \/ Carl[\s\S]*21-18/);
+    expect(buttons?.[0]).toMatchObject({ text: "Avbryt", style: "cancel" });
+    await act(async () => buttons?.[0].onPress?.());
+    expect(mockApi.deleteMatch).not.toHaveBeenCalled();
+    expect(mockApi.matches).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Slett")).toBeTruthy();
+  } finally {
+    alert.mockRestore();
+  }
+});
+
 it.each([
   { action: "create", mutation: mockApi.createMatch, button: "Lagre kamp" },
   { action: "edit", mutation: mockApi.updateMatch, button: "Lagre korrigering" },
@@ -376,15 +565,27 @@ it.each([
     } else {
       mockUser.role = "ADMIN";
       mockApi.matches.mockResolvedValueOnce({ matches: [match], hasMore: false });
-      await render(<App />);
-      await screen.findByText("Anders");
-      await fireEvent.press(screen.getByText("Kamper"));
+      await openHistory();
       if (action === "edit") await fireEvent.press(screen.getByText("Rediger"));
     }
     mockApi.matches.mockRejectedValueOnce(new Error("offline"));
     await fireEvent.press(screen.getByText(button));
+    if (action === "delete") {
+      expect(mutation).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText(button));
+      expect(alert).toHaveBeenCalledTimes(1);
+      const confirm = alert.mock.calls[0][2]?.[1];
+      expect(confirm).toMatchObject({ text: "Slett", style: "destructive" });
+      await act(async () => {
+        confirm?.onPress?.();
+        confirm?.onPress?.();
+      });
+      expect(mutation).toHaveBeenCalledWith(match.id);
+      expect(alert).toHaveBeenCalledTimes(1);
+    } else {
+      expect(alert).not.toHaveBeenCalled();
+    }
     expect(mutation).toHaveBeenCalledTimes(1);
-    expect(alert).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(/Endringen er lagret/);
     expect(screen.queryByText("Lagre korrigering")).toBeNull();
     expect(screen.queryByText("Slett")).toBeNull();

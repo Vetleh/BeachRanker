@@ -1,0 +1,136 @@
+.br-chat {
+  color: #153837;
+  width: min(32rem, calc(100vw - 20px));
+  max-height: 90dvh;
+  padding: 0;
+  background: #fff;
+  border: 1px solid #ceded9;
+  border-radius: 18px;
+  box-shadow: 0 12px 72px #0b34353d;
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+}
+.br-chat::backdrop {
+  background: #092e32a1;
+}
+.br-chat[open] {
+  display: grid;
+  grid-template-rows: auto minmax(6rem, 1fr) auto;
+  height: min(640px, 90dvh);
+}
+.chat-head,
+.chat-compose,
+.br-chat label,
+.mcp-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chat-head {
+  padding: 8px 14px;
+}
+.chat-head strong {
+  margin-right: auto;
+  font-size: 18px;
+}
+.chat-head button {
+  min-height: 44px;
+}
+.chat-log {
+  background: #f1f6f5;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+}
+.chat-log p {
+  background: white;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px 15px;
+  width: fit-content;
+  max-width: 92%;
+  line-height: 1.5;
+  margin: 0 0 12px;
+  border-radius: 14px 14px 14px 3px;
+}
+.chat-log .user {
+  margin-left: auto;
+  background: #08675e;
+  color: white;
+  border-radius: 14px 14px 3px 14px;
+}
+.br-chat form,
+.mcp-panel[open] > div {
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.br-chat label,
+.br-chat small,
+.mcp-panel p {
+  font-size: 14px;
+  line-height: 1.4;
+  color: #425c58;
+}
+.br-chat input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #08675e;
+  flex-shrink: 0;
+}
+.chat-compose textarea {
+  min-width: 0;
+  flex: 1;
+  resize: none;
+  border-radius: 10px;
+  border: 1px solid #bfd5d2;
+  font: inherit;
+  font-size: 16px;
+  padding: 10px;
+}
+.br-chat .chat-compose button {
+  width: auto;
+}
+.mcp-panel {
+  min-width: 0;
+  border: 1px solid #ceded9;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.mcp-panel summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 14px;
+}
+.mcp-panel p {
+  margin: 0;
+}
+.mcp-panel code {
+  display: block;
+  user-select: all;
+  background: #edf5f3;
+  padding: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mcp-review {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #bad4cf;
+  background: #f1f6f5;
+  border-radius: 12px;
+}
+.mcp-review p {
+  margin: 0 0 12px;
+  line-height: 1.45;
+}
+.mcp-buttons {
+  flex-wrap: wrap;
+}
+@media (max-width: 420px) {
+  .br-chat form {
+    padding: 10px;
+  }
+}

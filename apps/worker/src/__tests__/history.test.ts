@@ -107,6 +107,29 @@ it("keeps admin, explicit profile and unlinked scopes separate and matches punct
   expect((await worker.fetch(new Request(`${baseUrl}/api/matches?search=Alex`), env)).status).toBe(401);
 });
 
+it("allows only admins to request all matches and keeps linked admins' default history personal", async () => {
+  async function all(user: string, extra = "") {
+    const headers = { authorization: `Bearer ${await createSessionToken(env, user)}` };
+    return worker.fetch(
+      new Request(`${baseUrl}/api/matches?scope=all&search=Øyvind&limit=1${extra}`, { headers }),
+      env,
+    );
+  }
+  await env.DB.prepare("UPDATE players SET userId = 'admin' WHERE id = 'f'").run();
+  try {
+    expect(await client("admin").matches()).toMatchObject({ matches: [{ id: "mixed" }], hasMore: false });
+    const response = await all("admin");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ matches: [{ id: "other" }], hasMore: true });
+    expect((await all("member")).status).toBe(403);
+    expect((await all("guest")).status).toBe(403);
+    expect((await all("member", "&playerId=d")).status).toBe(403);
+    expect((await worker.fetch(new Request(`${baseUrl}/api/matches?scope=all`), env)).status).toBe(401);
+  } finally {
+    await env.DB.prepare("UPDATE players SET userId = NULL WHERE id = 'f'").run();
+  }
+});
+
 it("retains inactive player history and restores the tied place on reactivation", async () => {
   const api = client("member");
   await updatePlayer(env.DB, "e", { active: false });

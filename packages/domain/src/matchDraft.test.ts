@@ -10,6 +10,44 @@ const players = ["Liv Sol", "Håkon Bakke", "Andreas Lund", "Magnus Berg"].map((
 const context = { players, viewerPlayerId: "0", now: new Date(2026, 0, 1, 0, 5) };
 
 describe("parseMatchDraft", () => {
+  it.each([
+    "Jeg og Håkon vant 21-17 mot Andreas og Magnus",
+    "Jeg og Håkon slo Andreas og Magnus med 21-17",
+    "Jeg og Håkon vant med 21 til 17 over Andreas og Magnus.",
+    "Jeg og Håkon vant over Andreas og Magnus, 21 17!",
+    "Me and Håkon won 21 to 17 against Andreas and Magnus",
+    "Me and Håkon won 21–17 over Andreas and Magnus",
+    "Me and Håkon beat Andreas and Magnus by 21 to 17",
+    "Me and Håkon beat Andreas and Magnus with a score of 21-17",
+  ])("understands a spoken win with scores before or after the opponents: %s", (text) => {
+    expect(parseMatchDraft(text, context)).toEqual({
+      draft: {
+        playedOn: "2026-01-01",
+        teamAPlayerIds: ["0", "1"],
+        teamBPlayerIds: ["2", "3"],
+        sets: [{ teamAPoints: 21, teamBPoints: 17 }],
+        isRanked: true,
+      },
+    });
+  });
+
+  it.each([
+    "Jeg og Håkon tapte 17 til 21 og 19-21 mot Andreas og Magnus i går",
+    "I går, jeg og Håkon tapte mot Andreas og Magnus med 17–21, 19–21",
+    "Yesterday, me and Håkon lost 17 to 21 and 19-21 to Andreas and Magnus",
+    "Me and Håkon lost 17-21, 19-21 against Andreas and Magnus yesterday",
+  ])("keeps the first team's scores for losses: %s", (text) => {
+    expect(parseMatchDraft(text, context)).toMatchObject({
+      draft: {
+        playedOn: "2025-12-31",
+        sets: [
+          { teamAPoints: 17, teamBPoints: 21 },
+          { teamAPoints: 19, teamBPoints: 21 },
+        ],
+      },
+    });
+  });
+
   it("accepts dictated losses, keeps set order and subtracts a local calendar day", () => {
     const result = parseMatchDraft(
       "Yesterday, Me and Håk lost to Andreas L. and Mag 17 to 21, 21-18 and 10:15. Training!",
@@ -61,6 +99,9 @@ describe("parseMatchDraft", () => {
     expect(parseMatchDraft(text, { ...context, viewerPlayerId: null })).toEqual({ error: "player" });
     expect(parseMatchDraft(text, { ...context, players: players.slice(1) })).toEqual({ error: "player" });
     expect(parseMatchDraft(text, { ...context, players: [...players, other] })).toEqual({ error: "ambiguous" });
+    expect(
+      parseMatchDraft("Jeg og Håkon vant 21-17 mot Andreas og Magnus", { ...context, players: [...players, other] }),
+    ).toEqual({ error: "ambiguous" });
     expect(parseMatchDraft(text, { ...context, players: [...players, { ...other, active: false }] })).toHaveProperty(
       "draft",
     );
@@ -73,6 +114,14 @@ describe("parseMatchDraft", () => {
     "Jeg og Liv vant mot Andreas og Magnus 21–17",
     "Jeg vant mot Håkon og Andreas og Magnus 21–17",
     "Jeg og Håkon vant mot Andreas og Magnus 17–21",
+    "Jeg og Håkon vant 17-21 mot Andreas og Magnus",
+    "Jeg og Håkon vant 21-17 mot Andreas og Magnus 21-18",
+    "Jeg og Håkon vant 21-17 og 15- mot Andreas og Magnus",
+    "Jeg og Håkon slo Andreas og Magnus med 2-0",
+    "Me and Håkon lost 21-17 to Andreas and Magnus",
+    "Me and Håkon won 21-17 and 19-21 against Andreas and Magnus",
+    "Me and Håkon won 21-17 2-0 against Andreas and Magnus",
+    "Me and Håkon won 21-17 against Andreas and Magnus tomorrow",
     "Me and Håkon lost to Andreas and Magnus 21-17",
     "Jeg og Håkon vant mot Andreas og Magnus 21–17–15",
     "Liv/Håkon vs Andreas/Magnus 21-17 21-19 21-16 21-13",

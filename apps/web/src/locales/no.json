@@ -1,10 +1,36 @@
 {
+  "assistant": {
+    "chatTitle": "Chat",
+    "chatEmpty": "Spør om hva som helst, eller beskriv en kamp du vil registrere.",
+    "chatHint": "Meldinger sendes til KI. Gjenkjente resultater åpnes lokalt for gjennomgang.",
+    "chatMessage": "Melding",
+    "chatStats": "Ta med rangeringen og mine 5 siste kamper",
+    "chatError": "Ingen svar. Prøv igjen om et minutt.",
+    "chatClear": "Ny samtale",
+    "chatSend": "Send",
+    "chatWait": "Tenker…",
+    "chatReplace": "Erstatte den uferdige kampen med dette utkastet?",
+    "close": "Lukk",
+    "mcp": "Ekstern MCP",
+    "scope": "Koble en assistent du stoler på til rangering, spillerstatistikk og kampene dine. Den kan lage utkast, men ikke lagre resultater.",
+    "issue": "Opprett tilgangsnøkkel",
+    "token": "Kopier nå. Nøkkelen vises bare én gang.",
+    "revoke": "Fjern tilgang",
+    "expires": "Utløper {date} eller når du logger ut.",
+    "confirm": "Koble fra assistenten og forkaste det ventende utkastet?",
+    "failed": "Kunne ikke koble til. Prøv igjen.",
+    "review": "Se over MCP-utkast",
+    "missing": "Utkastet er ikke lenger tilgjengelig for denne kontoen.",
+    "discard": "Forkast",
+    "endpoint": "Endepunkt for Streamable HTTP"
+  },
   "app": {
     "tagline": "Individuell Elo for sandvolleyball",
     "loading": "Laster BeachRanker...",
     "language": "Språk",
     "english": "Engelsk",
     "norwegian": "Norsk",
+    "refresh": "Oppdater",
     "navigation": "Hovedmeny"
   },
   "auth": {
@@ -52,6 +78,7 @@
   },
   "matches": {
     "myTitle": "Mine kamper",
+    "all": "Alle kamper",
     "mySubtitle": "{count} kamper du har spilt",
     "historyTitle": "Kamphistorikk",
     "historySubtitle": "{count} lagrede kamper",
@@ -147,10 +174,12 @@
     "saveAndKeepTeams": "Lagre og behold lagene",
     "rotatePartners": "Bytt partnere",
     "clearTeams": "Tøm lagene",
+    "discardDraft": "Forkast utkast",
     "saveCorrection": "Lagre korrigering",
     "saving": "Lagrer...",
     "saved": "Kamp lagret. Klar for en ny kamp.",
     "duplicateWarning": "En kamp med disse fire spillerne finnes allerede på denne datoen.",
+    "confirmRematch": "Dette resultatet er allerede registrert:\n{teamA} mot {teamB}\n{scores}\n{enteredBy}\n\nLagre som en ny kamp?",
     "countForRanking": "Tell denne kampen med i rangeringen",
     "ranked": "Rangert",
     "unranked": "Urangert",
@@ -201,6 +230,7 @@
     "loadMore": "Kunne ikke laste flere kamper. Prøv igjen.",
     "deleteMatch": "Kunne ikke slette kampen.",
     "refreshAfterChange": "Endringen er lagret, men listen kunne ikke oppdateres.",
+    "refresh": "Kunne ikke oppdatere rangeringen og kampene. Resultatene kan være utdaterte.",
     "retry": "Prøv igjen"
   }
 }

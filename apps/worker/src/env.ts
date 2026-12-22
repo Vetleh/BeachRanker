@@ -20,6 +20,13 @@ export type D1Database = {
 export type Env = {
   DB: D1Database;
   JWT_SECRET: string;
+  AI?: {
+    run(
+      model: string,
+      input: { messages: { role: string; content: string }[]; max_tokens: number },
+    ): Promise<{ response?: string }>;
+  };
+  LOCAL_CHAT_MODEL?: string;
   ASSETS?: {
     fetch(request: Request): Promise<Response>;
   };

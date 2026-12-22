@@ -42,8 +42,8 @@ beforeAll(async () => {
       await DB.prepare(sql).run();
   }
   for (const id of ["one", "two"])
-    await DB.prepare("INSERT INTO users(id,email,displayName,passwordHash,role) VALUES(?,?,?,'','ADMIN')")
-      .bind(id, `${id}@example.invalid`, id)
+    await DB.prepare("INSERT INTO users(id,email,displayName,passwordHash,role) VALUES(?,?,?,'',?)")
+      .bind(id, `${id}@example.invalid`, id, id === "one" ? "ADMIN" : "PLAYER")
       .run();
   for (const id of ["a", "b", "c", "d"])
     await DB.prepare("INSERT INTO players(id,name) VALUES(?,?)").bind(id, id).run();
@@ -64,6 +64,11 @@ async function request(key: string, body = match, user = "one", id = "", method 
 async function send(...args: Parameters<typeof request>) {
   return worker.fetch(await request(...args), env);
 }
+async function confirm(key: string, matchId: string, body = match, user = "one") {
+  const req = await request(key, body, user);
+  req.headers.set("X-Confirm-Duplicate", matchId);
+  return worker.fetch(req, env);
+}
 async function counts() {
   return env.DB.prepare(
     `SELECT (SELECT count(*) FROM matches) as games, (SELECT count(*) FROM rating_snapshots) as ratings, (SELECT count(*) FROM audit_log) as logs`,
@@ -73,16 +78,62 @@ async function saved(response: Response) {
   expect(response.status).toBe(201);
   return ((await response.json()) as { match: { id: string } }).match.id;
 }
-it("returns the same match on retry, rejects changed input, and permits another actor or rematch", async () => {
+it("resolves actor receipts before checking for a duplicate and only confirms the latest match", async () => {
   const id = await saved(await send("key"));
   const retry = await send("key");
   expect(retry.status).toBe(200);
-  expect(await retry.json()).toMatchObject({ match: { id } });
+  const original = (await retry.json()) as { match: { id: string } };
+  expect(original).toMatchObject({ match: { id } });
   expect((await send("key", reversed)).status).toBe(409);
+  const conflict = await send("key", match, "two");
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toEqual({ ...original, code: "DUPLICATE_MATCH", error: expect.any(String) });
   expect(await counts()).toEqual({ games: 1, ratings: 4, logs: 1 });
-  expect(await saved(await send("key", match, "two"))).not.toBe(id);
-  expect(await saved(await send("rematch"))).not.toBe(id);
+  const second = await saved(await confirm("key", id, match, "two"));
+  expect(second).not.toBe(id);
+  const confirmedRetry = await confirm("key", id, match, "two");
+  expect(confirmedRetry.status).toBe(200);
+  expect(await confirmedRetry.json()).toMatchObject({ match: { id: second } });
+  expect(await (await send("key")).json()).toEqual(original);
+  const stale = await confirm("rematch", id);
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ code: "DUPLICATE_MATCH", match: { id: second } });
+  expect(await saved(await confirm("rematch", second))).not.toBe(second);
   expect(await counts()).toEqual({ games: 3, ratings: 12, logs: 3 });
+});
+
+it("compares ordered sets from either side of the same teams on the same day, even without a key", async () => {
+  const sets = [...match.sets, ...reversed.sets, { teamAPoints: 15, teamBPoints: 13 }];
+  const id = await saved(await send("", { ...match, sets }));
+  const swapped = {
+    ...match,
+    playedAt: "2026-06-10T23:59:59.000Z",
+    teamAPlayerIds: ["d", "c"],
+    teamBPlayerIds: ["b", "a"],
+    sets: sets.map(({ teamAPoints, teamBPoints }) => ({ teamAPoints: teamBPoints, teamBPoints: teamAPoints })),
+  };
+  await saved(await send("", { ...swapped, sets }));
+  await saved(await send("", { ...match, sets: [sets[1], sets[0], sets[2]] }));
+  await saved(await send("", match));
+  await saved(await send("", { ...match, sets, teamAPlayerIds: ["a", "c"], teamBPlayerIds: ["b", "d"] }));
+  await saved(await send("", { ...swapped, playedAt: "2026-06-11T00:00:00.000Z" }));
+  for (const body of [swapped, { ...match, sets, teamAPlayerIds: ["b", "a"] }]) {
+    const conflict = await send("", body);
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: "DUPLICATE_MATCH", match: { id, sets } });
+  }
+  const anonymous = await request("", swapped);
+  anonymous.headers.delete("Authorization");
+  const denied = await worker.fetch(anonymous, env);
+  expect(denied.status).toBe(401);
+  expect(await denied.json()).not.toHaveProperty("match");
+  expect(await counts()).toEqual({ games: 6, ratings: 24, logs: 6 });
+});
+
+it("serializes competing submissions with different keys", async () => {
+  const responses = await Promise.all([send("first"), send("other")]);
+  expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+  expect(await counts()).toEqual({ games: 1, ratings: 4, logs: 1 });
 });
 it("honors a receipt after deactivation without accepting new games for inactive players", async () => {
   const id = await saved(await send("before"));
