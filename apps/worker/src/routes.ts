@@ -272,7 +272,7 @@ async function addMatch({ request, env }: RouteContext) {
   input.idempotencyKey = idempotencyKey;
   return withRatingWriteLock(env.DB, async () => {
     if (idempotencyKey) {
-      const existingMatchId = await findMatchIdByIdempotencyKey(env.DB, user.id, idempotencyKey);
+      const existingMatchId = await findMatchIdByIdempotencyKey(env.DB, user.id, idempotencyKey, input);
       if (existingMatchId) {
         return formatExistingMatch(env, existingMatchId);
       }

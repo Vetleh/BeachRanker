@@ -105,9 +105,10 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 CREATE TABLE IF NOT EXISTS match_idempotency (
   key TEXT NOT NULL,
   userId TEXT NOT NULL,
-  matchId TEXT NOT NULL,
+  matchId TEXT,
+  requestHash TEXT,
   createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (key, userId),
   FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (matchId) REFERENCES matches(id) ON DELETE CASCADE
+  FOREIGN KEY (matchId) REFERENCES matches(id) ON DELETE SET NULL
 );

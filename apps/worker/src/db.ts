@@ -1,4 +1,4 @@
-import { createId, nowIso } from "./crypto";
+import { base64UrlEncode, createId, nowIso } from "./crypto";
 import type { D1Database, D1PreparedStatement } from "./env";
 import { STARTING_RATING } from "./elo";
 import { ApiError } from "./http";
@@ -170,13 +170,6 @@ export async function createMatch(db: D1Database, input: MatchInput, winningTeam
   const timestamp = nowIso();
 
   const statements = [
-    ...(input.idempotencyKey
-      ? [
-          db
-            .prepare("INSERT INTO match_idempotency (key, userId, matchId) VALUES (?, ?, ?)")
-            .bind(input.idempotencyKey, enteredByUserId, matchId),
-        ]
-      : []),
     db
       .prepare(
         "INSERT INTO matches (id, playedAt, winningTeam, isTiebreak, isRanked, enteredByUserId, teamAPlayer1Id, teamAPlayer2Id, teamBPlayer1Id, teamBPlayer2Id, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -195,6 +188,13 @@ export async function createMatch(db: D1Database, input: MatchInput, winningTeam
         timestamp,
         timestamp,
       ),
+    ...(input.idempotencyKey
+      ? [
+          db
+            .prepare("INSERT INTO match_idempotency (key, userId, matchId, requestHash) VALUES (?, ?, ?, ?)")
+            .bind(input.idempotencyKey, enteredByUserId, matchId, await requestHash(input)),
+        ]
+      : []),
     ...input.sets.map((set, index) => insertSetStatement(db, matchId, index + 1, set)),
   ];
   await db.batch(statements);
@@ -202,12 +202,26 @@ export async function createMatch(db: D1Database, input: MatchInput, winningTeam
   return matchId;
 }
 
-export async function findMatchIdByIdempotencyKey(db: D1Database, userId: string, key: string) {
-  const row = await db
-    .prepare("SELECT matchId FROM match_idempotency WHERE key = ? AND userId = ?")
+async function requestHash(input: MatchInput) {
+  const payload = JSON.stringify([
+    input.playedAt,
+    input.teamAPlayerIds,
+    input.teamBPlayerIds,
+    input.sets.map((s) => [s.teamAPoints, s.teamBPoints]),
+    input.isRanked ?? true,
+  ]);
+  return base64UrlEncode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload))));
+}
+
+export async function findMatchIdByIdempotencyKey(db: D1Database, userId: string, key: string, input: MatchInput) {
+  const receipt = await db
+    .prepare("SELECT matchId, requestHash FROM match_idempotency WHERE key = ? AND userId = ?")
     .bind(key, userId)
-    .first<{ matchId: string }>();
-  return row?.matchId ?? null;
+    .first<{ matchId: string | null; requestHash: string | null }>();
+  if (!receipt) return null;
+  if (!receipt.matchId || receipt.requestHash !== (await requestHash(input)))
+    throw new ApiError(409, "Submission key already used for a different or deleted match");
+  return receipt.matchId;
 }
 
 export async function updateMatch(db: D1Database, matchId: string, input: MatchInput, winningTeam: "A" | "B") {
