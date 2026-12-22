@@ -329,7 +329,12 @@ function hydrateMatches(tables: Map<string, Row[]>, playerId?: unknown) {
         !playerId ||
         [match.teamAPlayer1Id, match.teamAPlayer2Id, match.teamBPlayer1Id, match.teamBPlayer2Id].includes(playerId),
     )
-    .sort((a, b) => String(b.playedAt).localeCompare(String(a.playedAt)))
+    .sort(
+      (a, b) =>
+        String(b.playedAt).localeCompare(String(a.playedAt)) ||
+        String(b.createdAt).localeCompare(String(a.createdAt)) ||
+        String(b.id).localeCompare(String(a.id)),
+    )
     .map((match) => ({
       ...match,
       teamAPlayer1Name: players.find((player) => player.id === match.teamAPlayer1Id)?.name,

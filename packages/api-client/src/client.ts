@@ -122,7 +122,7 @@ export function createBeachRankerApi(options: ApiClientOptions = {}) {
         body: JSON.stringify({ password }),
       }),
     rankings: (requestOptions: ApiRequestOptions = {}) =>
-      request<{ rankings: Ranking[] }>("/api/rankings", requestOptions),
+      request<{ rankings: Ranking[]; viewerPlayerId?: string | null }>("/api/rankings", requestOptions),
     matches: (
       playerId?: string,
       page?: { limit?: number; offset?: number },

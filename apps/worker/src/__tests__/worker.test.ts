@@ -325,6 +325,12 @@ describe("BeachRanker Worker API", () => {
     );
     const playerCookie = playerLogin.headers.get("set-cookie") ?? "";
 
+    const standings = await worker.fetch(
+      new Request("https://beachranker.test/api/rankings", { headers: { cookie: playerCookie } }),
+      testEnv,
+    );
+    expect(await json(standings)).toMatchObject({ viewerPlayerId: players.Dan });
+
     const ownMatchesResponse = await worker.fetch(
       new Request("https://beachranker.test/api/matches", { headers: { cookie: playerCookie } }),
       testEnv,

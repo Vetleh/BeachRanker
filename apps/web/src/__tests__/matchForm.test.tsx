@@ -6,9 +6,13 @@ import { api } from "../api";
 vi.mock("../api", () => ({
   api: {
     me: vi.fn(),
+    login: vi.fn(),
+    playerInsights: vi.fn(),
     players: vi.fn(),
     rankings: vi.fn(),
     matches: vi.fn(),
+    createPlayer: vi.fn(),
+    createUser: vi.fn(),
     createMatch: vi.fn(),
     updateMatch: vi.fn(),
     deleteMatch: vi.fn(),
@@ -56,6 +60,170 @@ describe("match player selection", () => {
     vi.mocked(api.players).mockResolvedValue({ players });
     vi.mocked(api.rankings).mockResolvedValue({ rankings: [] });
     vi.mocked(api.matches).mockResolvedValue({ matches: [], hasMore: false });
+  });
+
+  it("fetches the league after sign-in without a page reload", async () => {
+    vi.mocked(api.me).mockRejectedValue(new Error("Authentication required"));
+    vi.mocked(api.login).mockResolvedValue({
+      user: { id: "u", displayName: "Sam", role: "PLAYER", email: "sam@example.org", active: true },
+    });
+    vi.mocked(api.rankings).mockResolvedValue({
+      rankings: [{ ...players[1], rank: 1, rating: 1516, matchesPlayed: 1, wins: 1, losses: 0, recentDelta: 16 }],
+    });
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "sam@example.org" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await within(await screen.findByRole("table")).findByText("Bob Berg")).toBeInTheDocument();
+    expect(screen.getByText("1 ranked player")).toBeInTheDocument();
+  });
+
+  it("compares win rates without giving unplayed players a percentage or renumbering results", async () => {
+    vi.mocked(api.rankings).mockResolvedValue({
+      rankings: [
+        {
+          ...players[1],
+          rank: 1,
+          rating: 1520,
+          matchesPlayed: 3,
+          wins: 2,
+          losses: 1,
+          recentDelta: -6,
+          recentResults: ["W", "W", "L"],
+        },
+        {
+          ...players[3],
+          rank: 2,
+          rating: 1500,
+          matchesPlayed: 0,
+          wins: 0,
+          losses: 0,
+          recentDelta: 0,
+          recentResults: [],
+        },
+        {
+          ...players[3],
+          id: "eve",
+          name: "Evan",
+          rank: 3,
+          rating: 1480,
+          matchesPlayed: 1,
+          wins: 1,
+          losses: 0,
+          recentDelta: 8,
+          recentResults: ["W"],
+        },
+      ],
+    });
+    render(<App />);
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByText("67%")).toBeInTheDocument();
+    expect(table.getByLabelText("Recent results, oldest first: Win, Win, Loss")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "winRate" } });
+    const rows = table.getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("Evan");
+    expect(rows[3]).toHaveTextContent("Dan Dune");
+    expect(rows[3]).not.toHaveTextContent("%");
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "evan" } });
+    expect(table.getByText("#3")).toBeInTheDocument();
+    expect(table.queryByText("Bob Berg")).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "missing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(table.getAllByRole("row")[1]).toHaveTextContent("Bob Berg");
+  });
+
+  it("opens my stats, shows a first rating change and pages through my profile results", async () => {
+    const row = { ...players[1], rank: 1, rating: 1516, matchesPlayed: 1, wins: 1, losses: 0, recentDelta: 16 };
+    vi.mocked(api.rankings).mockResolvedValue({ viewerPlayerId: row.id, rankings: [row] });
+    const playedAt = "2026-05-01T12:00:00Z";
+    const match = {
+      id: "first",
+      playedAt,
+      winningTeam: "A" as const,
+      rated: true,
+      isRanked: true,
+      isTiebreak: false,
+      teamA: [{ id: row.id, name: row.name, delta: 16 }],
+      teamB: [{ id: "dan", name: "Dan Dune", delta: -16 }],
+      sets: [{ teamAPoints: 21, teamBPoints: 18 }],
+      enteredBy: { id: "1", displayName: "Admin" },
+    };
+    vi.mocked(api.matches).mockImplementation(async (playerId, page) => {
+      if (!playerId) return { matches: [], hasMore: false };
+      return page?.offset === 1
+        ? { matches: [{ ...match, id: "other", rated: false, isRanked: false }], hasMore: false }
+        : { matches: [match], hasMore: true };
+    });
+    vi.mocked(api.playerInsights).mockResolvedValue({
+      insights: {
+        summary: { currentRating: 1516, peakRating: 1516, ratedMatches: 1 },
+        ratingHistory: [{ matchId: match.id, playedAt, rating: 1516, delta: 16 }],
+        headToHead: [],
+      },
+    });
+    render(<App />);
+    expect(await screen.findByText("You")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "My player stats" }));
+    expect(await screen.findByRole("img", { name: /1500.*1516/ })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Unrated", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Rating status"), { target: { value: "rated" } });
+    expect(screen.queryByText("Unrated", { selector: "span" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Unrated", { selector: "span" })).toBeInTheDocument();
+  });
+
+  it("keeps a corrected match in replay order and distinguishes a saved change from a failed refresh", async () => {
+    const members = players.map(({ id, name }) => ({ id, name, delta: 0 }));
+    const match = {
+      id: "morning",
+      playedAt: "2026-07-01T08:00:00.000Z",
+      winningTeam: "A" as const,
+      teamA: members.slice(0, 2),
+      teamB: members.slice(2),
+      sets: [{ teamAPoints: 21, teamBPoints: 18 }],
+      isRanked: false,
+      rated: false,
+      isTiebreak: false,
+      enteredBy: { id: "user-1", displayName: "Admin" },
+    };
+    vi.mocked(api.matches).mockResolvedValue({ matches: [match], hasMore: false });
+    window.history.pushState(null, "", "/matches/morning/edit");
+    render(<App />);
+    const score = await screen.findByLabelText("Set 1 Team B points");
+    fireEvent.change(score, { target: { value: "17" } });
+    vi.mocked(api.rankings).mockRejectedValueOnce(new Error("Network unavailable"));
+    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(api.updateMatch).toHaveBeenCalledWith(
+      match.id,
+      expect.objectContaining({ playedAt: match.playedAt, sets: [{ teamAPoints: 21, teamBPoints: 17 }] }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(/change saved/i);
+    expect(screen.queryByRole("button", { name: "Save correction" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(api.updateMatch).toHaveBeenCalledTimes(1);
+    expect(api.rankings).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("1 saved match")).toBeInTheDocument();
+  });
+
+  it("keeps admin feedback in the submitted form and retains input for retry", async () => {
+    vi.mocked(api.createPlayer).mockRejectedValueOnce(new Error("Player already exists"));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Admin" }));
+    const field = screen.getByLabelText("Player name");
+    const form = within(field.closest("form")!);
+    fireEvent.change(field, { target: { value: "Alex" } });
+    fireEvent.click(form.getByRole("button", { name: "Add player" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("Player already exists");
+    expect(field).toHaveValue("Alex");
+    fireEvent.click(form.getByRole("button", { name: "Add player" }));
+    expect(await form.findByRole("status")).toHaveTextContent("Player added.");
+    expect(field).toHaveValue("");
+    expect(form.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("searches player select options and blocks already selected players across teams", async () => {
@@ -124,21 +292,37 @@ describe("match player selection", () => {
     choosePlayer("Team B player 1", "Cara Coast");
     choosePlayer("Team B player 2", "Dan Dune");
 
+    expect(screen.getByRole("spinbutton", { name: "Set 1 Team A points" })).toHaveValue(null);
+    fireEvent.click(screen.getByRole("button", { name: "Save match" }));
+    expect(api.createMatch).not.toHaveBeenCalled();
+    expect(screen.getByText(/mixed divisions/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ranked" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Unranked" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Add set" }));
+    expect(screen.getByRole("button", { name: "Add set" })).toBeDisabled();
+    [
+      [21, 18],
+      [18, 21],
+      [15, 13],
+    ].forEach(([a, b], i) => {
+      fireEvent.change(screen.getByLabelText(`Set ${i + 1} Team A points`), { target: { value: String(a) } });
+      fireEvent.change(screen.getByLabelText(`Set ${i + 1} Team B points`), { target: { value: String(b) } });
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save match" }));
 
     await waitFor(() => expect(api.createMatch).toHaveBeenCalled());
     expect(vi.mocked(api.createMatch).mock.calls[0][0]).toMatchObject({
       isTiebreak: true,
+      isRanked: false,
       sets: [
         { teamAPoints: 21, teamBPoints: 18 },
-        { teamAPoints: 21, teamBPoints: 18 },
+        { teamAPoints: 18, teamBPoints: 21 },
         { teamAPoints: 15, teamBPoints: 13 },
       ],
     });
   });
 
-  it("keeps cleared score inputs empty until they lose focus", async () => {
+  it("distinguishes a blank score from an explicit zero after blur", async () => {
     render(<App />);
 
     fireEvent.click(await screen.findByRole("button", { name: /add match/i }));
@@ -150,6 +334,8 @@ describe("match player selection", () => {
 
     fireEvent.blur(teamAPoints);
 
+    expect(teamAPoints).toHaveValue(null);
+    fireEvent.change(teamAPoints, { target: { value: "0" } });
     expect(teamAPoints).toHaveValue(0);
   });
 });

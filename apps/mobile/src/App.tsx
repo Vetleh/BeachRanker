@@ -1,7 +1,7 @@
 import { NavigationContainer, useNavigation } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,12 +22,16 @@ import {
   type Player,
   type PlayerGender,
   type PlayerInsights,
+  type Ranking,
   type Role,
 } from "@beach-ranker/api-client";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { INITIAL_RATING_OPTIONS } from "@beach-ranker/domain";
 import { languageOptions } from "./i18n";
 import {
+  blankSet,
+  dateFromPlayedAt,
+  toMatchPlayedAtIso,
   emptySets,
   normalizeSets,
   parseEditableScore,
@@ -291,7 +295,11 @@ function RankingsScreen({ route, navigation }: NativeStackScreenProps<RankingsSt
   const { rankings, loading } = useDataContext();
   const { t } = useLocaleContext();
   const gender = route.params.gender;
-  const visibleRankings = rankings.filter((player) => player.gender === gender);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const visibleRankings = rankings.filter(
+    (player) => player.gender === gender && player.name.toLowerCase().includes(query),
+  );
 
   if (loading) {
     return <Centered label={t("loadingRankings")} />;
@@ -307,25 +315,77 @@ function RankingsScreen({ route, navigation }: NativeStackScreenProps<RankingsSt
         ]}
         onChange={(next) => navigation.setParams({ gender: next })}
       />
+      <View style={styles.searchBar}>
+        <TextInput
+          accessibilityLabel={t("searchPlayers")}
+          placeholder={t("searchPlayers")}
+          placeholderTextColor={colors.muted}
+          autoCorrect={false}
+          autoCapitalize="none"
+          returnKeyType="search"
+          style={[styles.input, styles.searchInput]}
+          value={search}
+          onChangeText={setSearch}
+        />
+        {search.length > 0 && (
+          <Pressable accessibilityRole="button" style={styles.clearSearch} onPress={() => setSearch("")}>
+            <Text style={styles.secondaryButtonText}>{t("clearSearch")}</Text>
+          </Pressable>
+        )}
+      </View>
       <FlatList
         style={styles.list}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={visibleRankings}
         keyExtractor={(player) => player.id}
         renderItem={({ item }) => (
-          <Pressable style={styles.row} onPress={() => navigation.navigate("PlayerProfile", { playerId: item.id })}>
-            <Text style={styles.rank}>#{item.rank}</Text>
-            <View style={styles.rowMain}>
-              <Text style={styles.rowTitle}>{item.name}</Text>
-              <Text style={styles.rowMeta}>
-                {item.wins}-{item.losses} · {item.matchesPlayed} {t("played")}
-              </Text>
-            </View>
-            <Text style={styles.rating}>{item.rating}</Text>
-          </Pressable>
+          <RankingRow player={item} onPress={() => navigation.navigate("PlayerProfile", { playerId: item.id })} />
         )}
-        ListEmptyComponent={<EmptyState label={t("noRankedPlayers")} />}
+        ListEmptyComponent={<EmptyState label={query ? t("noPlayerResults") : t("noRankedPlayers")} />}
       />
     </Screen>
+  );
+}
+
+function RankingRow({ player, onPress }: { player: Ranking; onPress: () => void }) {
+  const { t } = useLocaleContext();
+  const { rank, name, rating, matchesPlayed, wins, losses, recentDelta } = player;
+  const winRate = matchesPlayed ? `${Math.round((wins / matchesPlayed) * 100)}%` : "—";
+  const change = matchesPlayed ? `${recentDelta > 0 ? "+" : ""}${recentDelta}` : "—";
+  const summary = [
+    `${t("rank")} ${rank}, ${name}, ${rating} Elo`,
+    matchesPlayed
+      ? `${t("wins")}: ${wins}, ${t("losses")}: ${losses}, ${t("winRate")}: ${winRate}, ${t("latestChange")}: ${change}`
+      : t("noRatingHistory"),
+  ].join(", ");
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={summary}
+      accessibilityHint={t("openPlayer")}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      onPress={onPress}
+    >
+      <View style={styles.rankBadge}>
+        <Text style={styles.rank}>#{rank}</Text>
+      </View>
+      <View style={styles.rowMain}>
+        <Text style={styles.rowTitle}>{name}</Text>
+        <Text style={styles.rowMeta}>
+          {wins}–{losses} · {matchesPlayed} {t("played")} · {winRate}
+        </Text>
+      </View>
+      <View style={styles.ratingColumn}>
+        <Text style={styles.rating}>
+          {rating} <Text style={styles.rowMeta}>Elo</Text>
+        </Text>
+        <Text style={[styles.delta, recentDelta > 0 && styles.gain, recentDelta < 0 && styles.loss]}>
+          {t("latest")} {change}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -411,8 +471,12 @@ function ProfileInsights({ insights }: { insights: PlayerInsights }) {
             <Polyline points={polylinePoints} fill="none" stroke={colors.green} strokeWidth={3} />
           </Svg>
           <View style={styles.chartDates}>
-            <Text style={styles.rowMeta}>{new Date(points[0].playedAt).toLocaleDateString(dateLocale)}</Text>
-            <Text style={styles.rowMeta}>{new Date(points.at(-1)?.playedAt ?? "").toLocaleDateString(dateLocale)}</Text>
+            <Text style={styles.rowMeta}>
+              {new Date(points[0].playedAt).toLocaleDateString(dateLocale, { timeZone: "UTC" })}
+            </Text>
+            <Text style={styles.rowMeta}>
+              {new Date(points.at(-1)?.playedAt ?? "").toLocaleDateString(dateLocale, { timeZone: "UTC" })}
+            </Text>
           </View>
         </>
       )}
@@ -509,7 +573,10 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
   const [isRanked, setIsRanked] = useState(() => editingMatch?.isRanked ?? true);
   const [busy, setBusy] = useState(false);
   const activePlayers = players.filter((player) => player.active);
-  const numericSets = useMemo(() => normalizeSets(sets), [sets]);
+  const selected = [...teamAPlayerIds, ...teamBPlayerIds];
+  const divisions = new Set(players.filter((player) => selected.includes(player.id)).map((player) => player.gender));
+  const mixedDivisions = divisions.size > 1;
+  const countsForRanking = isRanked && !mixedDivisions;
 
   function setPlayer(team: "A" | "B", index: number, playerId: string) {
     const setter = team === "A" ? setTeamAPlayerIds : setTeamBPlayerIds;
@@ -522,25 +589,23 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
     );
   }
 
-  function commitSet(index: number, key: ScoreField) {
-    setSets((current) =>
-      current.map((set, currentIndex) => (currentIndex === index && set[key] === "" ? { ...set, [key]: 0 } : set)),
-    );
-  }
-
   async function submit() {
-    const selected = [...teamAPlayerIds, ...teamBPlayerIds];
     if (selected.some((id) => !id) || new Set(selected).size !== 4) {
       Alert.alert(t("selectFourUnique"));
       return;
     }
+    const numericSets = normalizeSets(sets);
+    if (!numericSets) {
+      Alert.alert(t("enterScores"));
+      return;
+    }
     const payload: MatchPayload = {
-      playedAt: toMatchPlayedAtIso(playedAt),
+      playedAt: toMatchPlayedAtIso(playedAt, editingMatch?.playedAt),
       teamAPlayerIds,
       teamBPlayerIds,
       sets: numericSets,
       isTiebreak: sets.length >= 3,
-      isRanked,
+      isRanked: countsForRanking,
     };
     setBusy(true);
     try {
@@ -594,31 +659,44 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
           </Text>
           <TextInput
             style={styles.scoreInput}
+            accessibilityLabel={`${t("set")} ${index + 1}, ${t("teamA")}`}
+            placeholder={t("teamA")}
+            placeholderTextColor={colors.muted}
             keyboardType="number-pad"
             value={String(set.teamAPoints)}
-            onBlur={() => commitSet(index, "teamAPoints")}
             onChangeText={(value) => setSet(index, "teamAPoints", value)}
           />
           <TextInput
             style={styles.scoreInput}
+            accessibilityLabel={`${t("set")} ${index + 1}, ${t("teamB")}`}
+            placeholder={t("teamB")}
+            placeholderTextColor={colors.muted}
             keyboardType="number-pad"
             value={String(set.teamBPoints)}
-            onBlur={() => commitSet(index, "teamBPoints")}
             onChangeText={(value) => setSet(index, "teamBPoints", value)}
           />
         </View>
       ))}
-      <SecondaryButton
-        label={t("addSet")}
-        onPress={() => setSets((current) => [...current, { teamAPoints: 15, teamBPoints: 12 }])}
-      />
+      {sets.length < 3 && <SecondaryButton label={t("addSet")} onPress={() => setSets([...sets, blankSet()])} />}
       {sets.length > 1 && (
         <SecondaryButton label={t("removeSet")} onPress={() => setSets((current) => current.slice(0, -1))} />
       )}
-      <Pressable style={styles.checkboxRow} onPress={() => setIsRanked((current) => !current)}>
-        <Switch value={isRanked} onValueChange={setIsRanked} />
+      <Pressable
+        style={styles.checkboxRow}
+        accessibilityRole="switch"
+        accessibilityLabel={t("countForRanking")}
+        accessibilityState={{ checked: countsForRanking, disabled: mixedDivisions }}
+        disabled={mixedDivisions}
+        onPress={() => setIsRanked((current) => !current)}
+      >
+        <Switch accessible={false} value={countsForRanking} disabled={mixedDivisions} onValueChange={setIsRanked} />
         <Text style={styles.checkboxLabel}>{t("countForRanking")}</Text>
       </Pressable>
+      {mixedDivisions && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.help}>
+          {t("mixedDivisions")}
+        </Text>
+      )}
       <PrimaryButton
         label={busy ? t("saving") : editingMatch ? t("saveCorrection") : t("saveMatch")}
         disabled={busy}
@@ -803,7 +881,8 @@ function MatchList({
       renderItem={({ item }) => (
         <View style={styles.card}>
           <Text style={styles.rowMeta}>
-            {new Date(item.playedAt).toLocaleDateString(dateLocale)} {item.rated ? "" : `· ${t("unrated")}`}
+            {new Date(item.playedAt).toLocaleDateString(dateLocale, { timeZone: "UTC" })}{" "}
+            {item.rated ? "" : `· ${t("unrated")}`}
           </Text>
           <Text style={styles.rowTitle}>
             {t("teamA")}: {item.teamA.map((player) => player.name).join(" / ")}
@@ -1086,19 +1165,6 @@ function formatMonthYear(value: Date, locale: string) {
   });
 }
 
-function dateFromPlayedAt(value?: string) {
-  if (!value) {
-    return new Date();
-  }
-
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-}
-
-function toMatchPlayedAtIso(value: Date) {
-  return new Date(value.getFullYear(), value.getMonth(), value.getDate(), 12, 0, 0).toISOString();
-}
-
 function PrimaryButton({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable style={[styles.primaryButton, disabled && styles.disabled]} disabled={disabled} onPress={onPress}>
@@ -1156,7 +1222,9 @@ function Centered({ label }: { label: string }) {
 function EmptyState({ label }: { label: string }) {
   return (
     <View style={styles.empty}>
-      <Text style={styles.subtitle}>{label}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.subtitle}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -1570,24 +1638,65 @@ const styles = StyleSheet.create({
   segmentTextActive: {
     color: "#ffffff",
   },
+  searchBar: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+  },
+  clearSearch: {
+    minHeight: 44,
+    paddingHorizontal: 6,
+    justifyContent: "center",
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: 8,
-    marginBottom: 10,
-    padding: 14,
+    borderRadius: 12,
+    marginBottom: 8,
+    padding: 12,
     backgroundColor: colors.card,
   },
+  rowPressed: {
+    borderColor: colors.green,
+    backgroundColor: "#edf6f1",
+  },
+  rankBadge: {
+    minWidth: 36,
+    alignItems: "center",
+    paddingHorizontal: 5,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: "#e8efe5",
+  },
   rank: {
-    width: 42,
     color: colors.green,
     fontWeight: "900",
+    fontVariant: ["tabular-nums"],
   },
   rowMain: {
     flex: 1,
+    gap: 4,
+  },
+  ratingColumn: {
+    alignItems: "flex-end",
+    gap: 2,
+  },
+  delta: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  gain: {
+    color: colors.green,
+  },
+  loss: {
+    color: "#a23b32",
   },
   rowTitle: {
     color: colors.ink,
@@ -1631,7 +1740,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scoreInput: {
-    width: 72,
+    flex: 1,
+    maxWidth: 112,
     minHeight: 42,
     borderWidth: 1,
     borderColor: colors.line,

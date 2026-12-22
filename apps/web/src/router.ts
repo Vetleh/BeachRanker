@@ -94,7 +94,7 @@ export function getActiveTab(route: AppRoute): Tab {
   if (route.name === "admin") {
     return "admin";
   }
-  if (route.name === "player") {
+  if (route.name === "player" || route.name === "account") {
     return "profile";
   }
   return "rankings";

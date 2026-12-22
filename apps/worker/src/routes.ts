@@ -200,8 +200,9 @@ async function resetPassword({ request, env, params }: RouteContext) {
 }
 
 async function rankings({ request, env }: RouteContext) {
-  requireAuth(await getAuthUser(request, env));
-  return json({ rankings: await getRankings(env.DB) });
+  const user = requireAuth(await getAuthUser(request, env));
+  const [rankings, viewer] = await Promise.all([getRankings(env.DB), findPlayerByUserId(env.DB, user.id)]);
+  return json({ rankings, viewerPlayerId: viewer?.active === 1 ? viewer.id : null });
 }
 
 async function matches({ request, env }: RouteContext) {

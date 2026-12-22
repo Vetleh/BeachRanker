@@ -43,80 +43,52 @@ export async function recalculateRatings(db: D1Database) {
 
 export async function getRankings(db: D1Database) {
   const [players, snapshots, matches] = await Promise.all([listPlayers(db), listSnapshots(db), listMatches(db)]);
-  const ratings = new Map(players.map((player) => [player.id, player.initialRating]));
-  const ratedMatchIds = new Set(matches.filter(isRatedMatch).map((match) => match.id));
-  const ratedSnapshots = snapshots.filter((snapshot) => ratedMatchIds.has(snapshot.matchId));
-  ratedSnapshots.forEach((snapshot) => ratings.set(snapshot.playerId, snapshot.postRating));
-
-  const stats = new Map(
-    players.map((player) => [
-      player.id,
-      {
-        matchesPlayed: 0,
-        wins: 0,
-        losses: 0,
-        recentDelta: 0,
-      },
-    ]),
-  );
-
-  for (const match of matches) {
-    if (!isRatedMatch(match)) {
-      continue;
+  const rows = players.map((player) => ({
+    ...player,
+    rating: player.initialRating,
+    rank: 0,
+    matchesPlayed: 0,
+    wins: 0,
+    losses: 0,
+    recentDelta: 0,
+    recentResults: [] as ("W" | "L")[],
+  }));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const ratedMatches = matches.filter(isRatedMatch);
+  const ratedIds = new Set(ratedMatches.map((match) => match.id));
+  for (const snapshot of snapshots) {
+    const row = byId.get(snapshot.playerId);
+    if (row && ratedIds.has(snapshot.matchId)) {
+      row.rating = snapshot.postRating;
+      row.recentDelta = snapshot.delta;
     }
-
-    const teamAIds = [match.teamAPlayer1Id, match.teamAPlayer2Id];
-    const teamBIds = [match.teamBPlayer1Id, match.teamBPlayer2Id];
-    const winnerIds = match.winningTeam === "A" ? teamAIds : teamBIds;
-    const loserIds = match.winningTeam === "A" ? teamBIds : teamAIds;
-
-    [...teamAIds, ...teamBIds].forEach((id) => {
-      const playerStats = stats.get(id);
-      if (playerStats) {
-        playerStats.matchesPlayed += 1;
-      }
-    });
-    winnerIds.forEach((id) => {
-      const playerStats = stats.get(id);
-      if (playerStats) {
-        playerStats.wins += 1;
-      }
-    });
-    loserIds.forEach((id) => {
-      const playerStats = stats.get(id);
-      if (playerStats) {
-        playerStats.losses += 1;
-      }
-    });
   }
 
-  ratedSnapshots.forEach((snapshot) => {
-    const playerStats = stats.get(snapshot.playerId);
-    if (playerStats) {
-      playerStats.recentDelta = snapshot.delta;
+  // Matches arrive newest first. Display the last five from left to right, newest last.
+  for (const match of ratedMatches) {
+    const teamA = [match.teamAPlayer1Id, match.teamAPlayer2Id];
+    for (const id of [...teamA, match.teamBPlayer1Id, match.teamBPlayer2Id]) {
+      const row = byId.get(id);
+      if (!row) continue;
+      const won = teamA.includes(id) === (match.winningTeam === "A");
+      row.matchesPlayed++;
+      if (won) row.wins++;
+      else row.losses++;
+      if (row.recentResults.length < 5) row.recentResults.unshift(won ? "W" : "L");
     }
-  });
+  }
 
-  return players
-    .map((player) => ({
-      id: player.id,
-      name: player.name,
-      active: player.active,
-      gender: player.gender,
-      rating: ratings.get(player.id) ?? STARTING_RATING,
-      ...(stats.get(player.id) ?? { matchesPlayed: 0, wins: 0, losses: 0, recentDelta: 0 }),
-    }))
-    .sort(
-      (left, right) =>
-        left.gender.localeCompare(right.gender) || right.rating - left.rating || left.name.localeCompare(right.name),
-    )
-    .map((player, index, sortedPlayers) => ({
-      rank:
-        sortedPlayers
-          .filter((candidate) => candidate.gender === player.gender)
-          .findIndex((candidate) => candidate.id === player.id) + 1,
-      ...player,
-    }));
+  rows.sort(
+    (left, right) =>
+      left.gender.localeCompare(right.gender) || right.rating - left.rating || left.name.localeCompare(right.name),
+  );
+  let divisionStart = 0;
+  rows.forEach((row, index) => {
+    const previous = rows[index - 1];
+    if (previous?.gender !== row.gender) divisionStart = index;
+    row.rank = index > divisionStart && previous.rating === row.rating ? previous.rank : index - divisionStart + 1;
+  });
+  return rows;
 }
 
 export async function getPlayerInsights(db: D1Database, playerId: string) {
@@ -133,9 +105,7 @@ export async function getPlayerInsights(db: D1Database, playerId: string) {
     snapshotsByMatch.set(snapshot.matchId, matchSnapshots);
   });
 
-  const ratedMatches = matches
-    .filter((match) => isRatedMatch(match) && includesPlayer(match, playerId))
-    .sort((left, right) => left.playedAt.localeCompare(right.playedAt) || left.id.localeCompare(right.id));
+  const ratedMatches = matches.filter((match) => isRatedMatch(match) && includesPlayer(match, playerId)).reverse();
   const ratingHistory = ratedMatches.flatMap((match) => {
     const snapshot = snapshotsByMatch.get(match.id)?.find((candidate) => candidate.playerId === playerId);
     return snapshot

@@ -25,6 +25,7 @@ export type Ranking = Player & {
   wins: number;
   losses: number;
   recentDelta: number;
+  recentResults?: ("W" | "L")[];
 };
 
 export type RatingHistoryPoint = {

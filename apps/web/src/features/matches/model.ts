@@ -1,8 +1,8 @@
 import type { MatchSet } from "@beach-ranker/api-client";
 
-export const emptySets: MatchSet[] = [
-  { teamAPoints: 21, teamBPoints: 18 },
-  { teamAPoints: 21, teamBPoints: 18 },
+export const emptySets: EditableMatchSet[] = [
+  { teamAPoints: "", teamBPoints: "" },
+  { teamAPoints: "", teamBPoints: "" },
 ];
 
 export type EditableScore = number | "";
@@ -20,9 +20,11 @@ export function parseEditableScore(value: string): EditableScore {
   return Number.isFinite(score) ? score : "";
 }
 
-export function normalizeSets(sets: EditableMatchSet[]): MatchSet[] {
-  return sets.map((set) => ({
-    teamAPoints: set.teamAPoints === "" ? 0 : set.teamAPoints,
-    teamBPoints: set.teamBPoints === "" ? 0 : set.teamBPoints,
-  }));
+export function normalizeSets(sets: EditableMatchSet[]): MatchSet[] | null {
+  const scores: MatchSet[] = [];
+  for (const { teamAPoints, teamBPoints } of sets) {
+    if (teamAPoints === "" || teamBPoints === "") return null;
+    scores.push({ teamAPoints, teamBPoints });
+  }
+  return scores;
 }

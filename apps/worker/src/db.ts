@@ -356,7 +356,7 @@ export async function listSnapshots(db: D1Database) {
           rs.delta
         FROM rating_snapshots rs
         JOIN matches m ON m.id = rs.matchId
-        ORDER BY m.playedAt ASC, m.createdAt ASC, rs.playerId ASC`,
+        ORDER BY m.playedAt ASC, m.createdAt ASC, m.id ASC, rs.playerId ASC`,
     )
     .all<RatingSnapshot>();
   return results;

@@ -1,10 +1,11 @@
 {
   "app": {
-    "tagline": "Individual Elo for doubles beach volleyball.",
+    "tagline": "Individual Elo for beach volleyball doubles",
     "loading": "Loading BeachRanker...",
     "language": "Language",
     "english": "English",
-    "norwegian": "Norwegian"
+    "norwegian": "Norwegian",
+    "navigation": "Main navigation"
   },
   "auth": {
     "email": "Email",
@@ -31,9 +32,21 @@
     "rank": "Rank",
     "player": "Player",
     "elo": "Elo",
-    "record": "Record",
+    "record": "W–L",
     "played": "Played",
-    "last": "Last"
+    "last": "Last change",
+    "winRate": "Win rate",
+    "form": "Last five",
+    "formLabel": "Recent results, oldest first: {results}",
+    "won": "Win",
+    "lost": "Loss",
+    "how": "How rankings work",
+    "rules": "Players with the same Elo share a place in their division. Only ranked matches within one division count. Beating a stronger team earns more points. The change shows the last rated match; the newest result is on the right.",
+    "me": "You",
+    "empty": "No players in this division yet.",
+    "noGames": "No rated matches",
+    "filtered": "{shown} of {count} players",
+    "single": "1 ranked player"
   },
   "matches": {
     "myTitle": "My Matches",
@@ -53,7 +66,13 @@
     "teamB": "Team B",
     "playerMatchesTitle": "{name}'s Matches",
     "playerMatchesSubtitle": "{count} matches played",
-    "loading": "Loading matches..."
+    "loading": "Loading matches...",
+    "winner": "Winner",
+    "filtered": "Showing {shown} of {count} loaded matches",
+    "loaded": "{count} matches loaded",
+    "invalidRange": "The end date must be on or after the start date.",
+    "onePlayed": "1 match played",
+    "oneSaved": "1 saved match"
   },
   "profile": {
     "backToRankings": "Rankings",
@@ -65,20 +84,23 @@
     "ratedMatches": "Rated matches",
     "noRatingHistory": "No rated matches yet.",
     "headToHead": "Head-to-head",
-    "noHeadToHead": "No rated opponents yet."
+    "noHeadToHead": "No rated opponents yet.",
+    "start": "Start",
+    "chart": "Elo history: {start} to {end}"
   },
   "account": {
     "title": "Profile",
-    "preferences": "Preferences"
+    "preferences": "Preferences",
+    "stats": "My player stats"
   },
   "filters": {
-    "searchPlayers": "Search players",
+    "searchPlayers": "Find a player",
     "searchMatches": "Search matches",
     "sortBy": "Sort by",
     "rank": "Rank",
     "rating": "Rating",
     "wins": "Wins",
-    "played": "Matches played",
+    "played": "Played",
     "from": "From",
     "to": "To",
     "ratingStatus": "Rating status",
@@ -86,7 +108,9 @@
     "rated": "Rated",
     "unrated": "Unrated",
     "noPlayers": "No players match your search.",
-    "noMatches": "No matches match your filters."
+    "noMatches": "No matches match your filters.",
+    "clear": "Clear filters",
+    "winRate": "Win rate"
   },
   "matchForm": {
     "addTitle": "Add Match",
@@ -116,7 +140,10 @@
     "selectFourUnique": "Select four unique players.",
     "scoresNeedWinner": "Set scores must produce a winner.",
     "invalidScores": "Enter valid scores: every completed set needs a winner with at least a two-point margin.",
-    "saveFailed": "Could not save match"
+    "saveFailed": "Could not save match",
+    "mixed": "Mixed divisions: this match will be saved without changing Elo.",
+    "missingDate": "Choose a match date.",
+    "missingScores": "Enter both scores for each set or remove the unused set."
   },
   "playerSelect": {
     "search": "Search player",
@@ -150,6 +177,11 @@
   },
   "errors": {
     "loadProfile": "Could not load player profile",
-    "requestFailed": "Request failed"
+    "requestFailed": "Request failed",
+    "loadMatch": "Match unavailable.",
+    "loadMore": "Could not load more matches. Try again.",
+    "deleteMatch": "Could not delete this match.",
+    "refreshAfterChange": "Change saved. The list could not be refreshed.",
+    "retry": "Retry"
   }
 }

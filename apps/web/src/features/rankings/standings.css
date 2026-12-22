@@ -1,0 +1,402 @@
+.standings.surface {
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.standings-heading {
+  background: #095553 url("./court.svg") right bottom / auto 100% no-repeat;
+  color: white;
+  min-height: 136px;
+  border-radius: 15px 15px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  padding: 24px 32px;
+}
+
+.standings-heading h2 {
+  margin: 0;
+  font-size: clamp(24px, 2.5vw, 32px);
+  letter-spacing: -0.035em;
+}
+
+.standings-heading p {
+  margin: 5px 0 0;
+  color: #cbede6;
+}
+
+.ranking-switch {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #003738b8;
+  border: 1px solid #ffffff42;
+}
+
+.ranking-switch button {
+  background: transparent;
+  color: white;
+  min-height: 44px;
+  border-radius: 9px;
+  padding: 0 17px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.ranking-switch button[aria-pressed="true"] {
+  color: #093f3b;
+  background: #fff;
+}
+
+.ranking-switch button:focus-visible {
+  outline-color: #ffce7a;
+}
+
+.standings-tools,
+.sort-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.standings-tools {
+  padding: 18px 28px;
+}
+
+.sort-picker {
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.sort-picker select {
+  width: 146px;
+}
+
+.player-search {
+  position: relative;
+  width: min(380px, 100%);
+  min-width: 0;
+}
+
+.player-search svg {
+  position: absolute;
+  top: 13px;
+  left: 13px;
+  color: #55716d;
+  pointer-events: none;
+}
+
+.player-search input {
+  padding-left: 39px;
+}
+
+.standings-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #384e50;
+}
+
+.standings-table tr {
+  position: relative;
+  border-bottom: 1px solid #e5eceb;
+}
+
+.standings-table :is(th, td) {
+  padding: 10px;
+  text-align: right;
+}
+
+.standings-table thead,
+.standings-table .record,
+.standings-table .win-rate {
+  white-space: nowrap;
+}
+
+.standings-table thead {
+  background: #f3f7f6;
+  font-size: 13px;
+  color: #48615e;
+}
+
+.standings-table .identity,
+.standings-table .form-column {
+  text-align: left;
+}
+
+.standings-table .position {
+  width: 90px;
+  padding-left: 24px;
+  text-align: center;
+}
+
+.position span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 32px;
+  border-radius: 10px;
+  font-weight: 750;
+  font-size: 14px;
+}
+
+.position [data-rank="1"] {
+  color: #754300;
+  background: #ffdf8c;
+}
+.position [data-rank="2"] {
+  color: #384e66;
+  background: #e2eaf1;
+}
+.position [data-rank="3"] {
+  color: #844323;
+  background: #f9dcc4;
+}
+
+.player-link {
+  padding: 0;
+  background: transparent;
+  color: #103838;
+  text-align: left;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.player-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.standings-table .viewer {
+  background: #ecfaf5;
+}
+.identity small {
+  color: #087264;
+  margin-left: 8px;
+}
+.standings-table tbody tr:is(:hover, :focus-within) {
+  background: #e5f6f1;
+}
+.standings-table tbody tr:is(:hover, :focus-within) .player-link {
+  text-decoration: underline;
+}
+.elo {
+  white-space: nowrap;
+}
+.elo strong {
+  color: #103838;
+  font-size: 18px;
+}
+.elo strong:only-child {
+  margin-right: 42px;
+}
+.elo > span {
+  display: inline-block;
+  width: 42px;
+  font-size: 13px;
+}
+.standings-table thead .elo {
+  padding-right: 52px;
+}
+.standings-table .form-column {
+  width: 18%;
+  padding-left: clamp(16px, 4vw, 62px);
+}
+.standings-table .row-arrow {
+  width: 44px;
+  padding-right: 24px;
+  color: #53716f;
+}
+.row-arrow svg {
+  vertical-align: middle;
+}
+.no-games {
+  color: #566e6b;
+  font-size: 13px;
+}
+.form-run {
+  display: inline-flex;
+  gap: 4px;
+}
+.form-run span {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 750;
+  background: #d5f4e9;
+  color: #00634f;
+}
+.form-run [data-result="L"] {
+  background: #fbe4df;
+  color: #983e32;
+}
+.ranking-guide {
+  padding: 6px 28px;
+  color: #405c59;
+  font-size: 14px;
+}
+.ranking-guide summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  width: fit-content;
+}
+.ranking-guide p {
+  line-height: 1.6;
+  max-width: 72ch;
+  margin-top: 0;
+}
+.standings .empty-state {
+  padding: 20px 28px;
+}
+
+@media (max-width: 960px) {
+  .standings-heading {
+    background-size: 52% auto;
+  }
+  .standings-table .position {
+    width: 64px;
+    padding-left: 12px;
+  }
+  .standings-table .row-arrow {
+    padding-right: 12px;
+    width: 32px;
+  }
+  .standings-table .form-column {
+    padding-left: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .standings-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 16px;
+    gap: 12px;
+    background-size: 335px auto;
+    background-position: right -12px bottom;
+  }
+  .standings-heading p {
+    font-size: 14px;
+  }
+  .ranking-switch button {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .standings-tools {
+    padding: 12px;
+    gap: 8px;
+  }
+  .sort-picker span {
+    display: none;
+  }
+  .sort-picker select {
+    width: 120px;
+    padding: 0 5px;
+  }
+  .standings-table,
+  .standings-table thead,
+  .standings-table tbody {
+    display: block;
+  }
+  .standings-table tr {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 48px 54px;
+    grid-template-areas: "place name record elo" "place form percent elo";
+    gap: 5px 8px;
+    padding: 11px 12px;
+    align-items: center;
+  }
+  .standings-table thead tr {
+    grid-template-areas: "place name record elo";
+    padding-block: 8px;
+    font-size: 12px;
+  }
+  .standings-table tr > :is(td, th)[class] {
+    width: auto;
+    padding: 0;
+  }
+  .standings-table .position {
+    grid-area: place;
+  }
+  .standings-table .identity {
+    grid-area: name;
+  }
+  .player-link {
+    font-size: 15px;
+  }
+  .standings-table .elo {
+    grid-area: elo;
+  }
+  .elo strong:only-child {
+    margin-right: 0;
+  }
+  .standings-table .elo > span {
+    display: block;
+    width: auto;
+    margin-top: 3px;
+  }
+  .standings-table .no-games {
+    font-size: 12px;
+  }
+  .standings-table thead .elo {
+    text-align: right;
+  }
+  .standings-table .record {
+    grid-area: record;
+  }
+  .standings-table .win-rate {
+    grid-area: percent;
+    font-size: 13px;
+    color: #526966;
+  }
+  .standings-table .form-column {
+    grid-area: form;
+  }
+  .standings-table :is(.played, .row-arrow),
+  .standings-table thead :is(.form-column, .win-rate) {
+    display: none;
+  }
+  .form-run {
+    gap: 3px;
+  }
+  .form-run span {
+    width: 19px;
+    height: 18px;
+    font-size: 11px;
+    border-radius: 4px;
+  }
+  .ranking-guide {
+    padding-inline: 16px;
+  }
+}
+
+@media (max-width: 370px) {
+  .standings-heading {
+    background-size: 260px auto;
+  }
+  .standings-tools {
+    padding-inline: 8px;
+  }
+  .sort-picker select {
+    width: 106px;
+  }
+  .standings-table tr {
+    gap: 5px;
+    padding-inline: 7px;
+  }
+  .player-search input {
+    padding-inline: 8px;
+  }
+  .player-search svg {
+    display: none;
+  }
+}

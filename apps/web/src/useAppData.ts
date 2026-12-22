@@ -5,51 +5,51 @@ import type { Match, Player, PlayerInsights, Ranking, User } from "./types";
 export function useAppData(onError: (message: string) => void) {
   const [user, setUser] = useState<User | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
+  const [viewerPlayerId, setViewerPlayerId] = useState<string | null>(null);
   const [rankings, setRankings] = useState<Ranking[]>([]);
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [matchesHasMore, setMatchesHasMore] = useState(false);
-  const [loadingMoreMatches, setLoadingMoreMatches] = useState(false);
-  const [profileMatches, setProfileMatches] = useState<Match[]>([]);
+  const history = useMatchPages();
+  const profile = useMatchPages();
+  const resetHistory = history.reset;
+  const resetProfile = profile.reset;
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileInsights, setProfileInsights] = useState<PlayerInsights | null>(null);
   const [profileInsightsLoading, setProfileInsightsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const loadingMoreRef = useRef(false);
+  const refreshData = useCallback(
+    async (signal?: AbortSignal) => {
+      const [playersResult, rankingsResult, matchesResult] = await Promise.all([
+        api.players({ signal }),
+        api.rankings({ signal }),
+        api.matches(undefined, { limit: 200, offset: 0 }, { signal }),
+      ]);
 
-  const refreshData = useCallback(async (signal?: AbortSignal) => {
-    const [playersResult, rankingsResult, matchesResult] = await Promise.all([
-      api.players({ signal }),
-      api.rankings({ signal }),
-      api.matches(undefined, { limit: 200, offset: 0 }, { signal }),
-    ]);
+      if (signal?.aborted) {
+        return;
+      }
 
-    if (signal?.aborted) {
-      return;
-    }
+      setPlayers(playersResult.players);
+      setRankings(rankingsResult.rankings);
+      setViewerPlayerId(rankingsResult.viewerPlayerId ?? null);
+      resetHistory(matchesResult);
+    },
+    [resetHistory],
+  );
 
-    setPlayers(playersResult.players);
-    setRankings(rankingsResult.rankings);
-    setMatches(matchesResult.matches);
-    setMatchesHasMore(matchesResult.hasMore);
-  }, []);
-
-  const loadMoreMatches = useCallback(async () => {
-    if (loadingMoreRef.current) {
-      return;
-    }
-
-    loadingMoreRef.current = true;
-    setLoadingMoreMatches(true);
-    try {
-      const result = await api.matches(undefined, { limit: 200, offset: matches.length });
-      setMatches((current) => mergeMatches(current, result.matches));
-      setMatchesHasMore(result.hasMore);
-    } finally {
-      loadingMoreRef.current = false;
-      setLoadingMoreMatches(false);
-    }
-  }, [matches.length]);
+  const startSession = useCallback(
+    async (nextUser: User) => {
+      setLoading(true);
+      setUser(nextUser);
+      try {
+        await refreshData();
+      } catch (err) {
+        if (err instanceof Error) onError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [onError, refreshData],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -93,24 +93,23 @@ export function useAppData(onError: (message: string) => void) {
     setUser(null);
     setPlayers([]);
     setRankings([]);
-    setMatches([]);
-    setMatchesHasMore(false);
-    setLoadingMoreMatches(false);
-    setProfileMatches([]);
+    setViewerPlayerId(null);
+    resetHistory();
+    resetProfile();
     setProfileInsights(null);
-  }, []);
+  }, [resetHistory, resetProfile]);
 
   const loadProfileMatches = useCallback(
     (playerId: string, fallbackMessage: string) => {
       const controller = new AbortController();
-      setProfileMatches([]);
+      resetProfile();
       setProfileLoading(true);
 
       api
         .matches(playerId, undefined, { signal: controller.signal })
         .then((result) => {
           if (!controller.signal.aborted) {
-            setProfileMatches(result.matches);
+            resetProfile(result, playerId);
           }
         })
         .catch((err: Error) => {
@@ -126,9 +125,10 @@ export function useAppData(onError: (message: string) => void) {
 
       return () => {
         controller.abort();
+        resetProfile();
       };
     },
-    [onError],
+    [onError, resetProfile],
   );
 
   const loadProfileInsights = useCallback(
@@ -163,14 +163,15 @@ export function useAppData(onError: (message: string) => void) {
   return {
     loading,
     user,
-    setUser,
+    startSession,
     players,
     rankings,
-    matches,
-    matchesHasMore,
-    loadingMoreMatches,
-    loadMoreMatches,
-    profileMatches,
+    viewerPlayerId,
+    matches: history.matches,
+    matchesHasMore: history.hasMore,
+    loadingMoreMatches: history.loadingMore,
+    loadMoreMatches: history.loadMore,
+    profile,
     profileLoading,
     profileInsights,
     profileInsightsLoading,
@@ -179,6 +180,49 @@ export function useAppData(onError: (message: string) => void) {
     loadProfileMatches,
     loadProfileInsights,
   };
+}
+
+type MatchPage = { matches: Match[]; hasMore: boolean };
+
+function useMatchPages() {
+  const [page, setPage] = useState<MatchPage & { playerId?: string }>({ matches: [], hasMore: false });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+
+  const reset = useCallback((first: MatchPage = { matches: [], hasMore: false }, playerId?: string) => {
+    pending.current?.abort();
+    pending.current = null;
+    setLoadingMore(false);
+    setPage({ ...first, playerId });
+  }, []);
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function loadMore() {
+    if (pending.current || !page.hasMore) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoadingMore(true);
+    try {
+      const result = await api.matches(
+        page.playerId,
+        { limit: 200, offset: page.matches.length },
+        { signal: controller.signal },
+      );
+      if (!controller.signal.aborted) {
+        setPage({ ...page, matches: mergeMatches(page.matches, result.matches), hasMore: result.hasMore });
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) throw err;
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  return { ...page, loadingMore, loadMore, reset };
 }
 
 function mergeMatches(current: Match[], next: Match[]) {
