@@ -4,6 +4,8 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createSessionToken } from "../auth";
 import type { Env } from "../env";
 import worker from "../index";
+import { recalculateRatings } from "../ratingService";
+import { listSnapshots } from "../db";
 import { handleApi } from "../routes";
 
 const runtime = new Miniflare({
@@ -125,3 +127,29 @@ it("does not save a match when a rating insert fails", async () => {
   expect(await counts()).toEqual({ games: 0, ratings: 0, logs: 0 });
   await saved(await send("lost"));
 });
+
+it("keeps the unaffected Elo prefix and agrees with a full replay after backdating, moving and deleting", async () => {
+  const first = await saved(await send("first"));
+  const prefix = async () =>
+    (await env.DB.prepare("SELECT id FROM rating_snapshots WHERE matchId=? ORDER BY playerId").bind(first).all())
+      .results;
+  const ids = await prefix();
+  expect(ids).toHaveLength(4);
+  const day = (n: number) => `2026-06-${n}T12:00:00.000Z`;
+  const later = await saved(await send("later", { ...reversed, playedAt: day(12) }));
+  expect(await prefix()).toEqual(ids);
+  const middle = await saved(await send("middle", { ...match, playedAt: day(11) }));
+  const checkReplay = async () => {
+    const actual = await listSnapshots(env.DB);
+    await recalculateRatings(env.DB);
+    expect(actual).toEqual(await listSnapshots(env.DB));
+  };
+  expect(await prefix()).toEqual(ids);
+  await checkReplay();
+  for (const n of [14, 10]) {
+    expect((await send("", { ...reversed, playedAt: day(n) }, "one", middle, "PATCH")).status).toBe(200);
+    await checkReplay();
+  }
+  expect((await send("", match, "one", later, "DELETE")).status).toBe(204);
+  await checkReplay();
+}, 15000);

@@ -98,6 +98,9 @@ function now() {
   return new Date("2026-07-03T12:00:00.000Z").toISOString();
 }
 
+function inWindow(row: Row, values: unknown[]) {
+  return [row.playedAt, row.createdAt, row.id].join("|") >= values.join("|");
+}
 function executeWrite(tables: Map<string, Row[]>, sql: string, values: unknown[]) {
   const insertMatch = sql.match(/^INSERT INTO ([\w_]+) \(([^)]+)\) VALUES \(([^)]+)\)/i);
   if (insertMatch) {
@@ -121,6 +124,18 @@ function executeWrite(tables: Map<string, Row[]>, sql: string, values: unknown[]
     return;
   }
 
+  if (sql.startsWith("DELETE FROM rating_snapshots WHERE matchId IN")) {
+    const ids = new Set(
+      getTable(tables, "matches")
+        .filter((row) => inWindow(row, values))
+        .map((row) => row.id),
+    );
+    tables.set(
+      "rating_snapshots",
+      getTable(tables, "rating_snapshots").filter((row) => !ids.has(row.matchId)),
+    );
+    return;
+  }
   if (/^DELETE FROM rating_snapshots$/i.test(sql)) {
     tables.set("rating_snapshots", []);
     return;
@@ -293,6 +308,18 @@ function executeSelect(tables: Map<string, Row[]>, sql: string, values: unknown[
     const ids = values;
     return [{ count: getTable(tables, "players").filter((row) => row.active === 1 && ids.includes(row.id)).length }];
   }
+  if (sql.includes("WHERE position = 1")) {
+    const latest = new Map<unknown, Row>();
+    for (const row of hydrateMatches(tables).reverse()) {
+      if (inWindow(row, values)) continue;
+      for (const item of getTable(tables, "rating_snapshots"))
+        if (item.matchId === row.id) latest.set(item.playerId, item);
+    }
+    return [...latest.values()];
+  }
+  if (sql.includes("WHERE (m.playedAt,m.createdAt,m.id)"))
+    return hydrateMatches(tables).filter((row) => inWindow(row, values));
+  if (sql.includes("WHERE m.id = ?")) return hydrateMatches(tables).filter((row) => row.id === values[0]);
   if (/FROM matches/i.test(sql)) {
     const playerId = /\? IN \(/i.test(sql) ? values[0] : undefined;
     return hydrateMatches(tables, playerId);
@@ -320,7 +347,7 @@ function executeSelect(tables: Map<string, Row[]>, sql: string, values: unknown[
   throw new Error(`Unsupported select SQL: ${sql}`);
 }
 
-function hydrateMatches(tables: Map<string, Row[]>, playerId?: unknown) {
+function hydrateMatches(tables: Map<string, Row[]>, playerId?: unknown): Row[] {
   const players = getTable(tables, "players");
   const users = getTable(tables, "users");
   return [...getTable(tables, "matches")]

@@ -15,7 +15,7 @@ import {
   findPlayerByUserId,
   findMatchIdByIdempotencyKey,
   findUserByEmail,
-  listMatches,
+  findMatch,
   listPlayers,
   updatePlayer,
   updateUserPassword,
@@ -276,7 +276,7 @@ async function addMatch({ request, env }: RouteContext) {
     }
 
     const matchId = await recordMatchChange(env.DB, user.id, { action: "CREATE", input, winningTeam });
-    const match = (await listMatches(env.DB)).find((candidate) => candidate.id === matchId);
+    const match = await findMatch(env.DB, matchId);
     if (!match) {
       throw new ApiError(500, "Could not load saved match");
     }
@@ -285,7 +285,7 @@ async function addMatch({ request, env }: RouteContext) {
 }
 
 async function formatExistingMatch(env: Env, matchId: string) {
-  const match = (await listMatches(env.DB)).find((candidate) => candidate.id === matchId);
+  const match = await findMatch(env.DB, matchId);
   if (!match) {
     throw new ApiError(409, "The idempotent match is unavailable");
   }
@@ -301,7 +301,7 @@ async function correctMatch({ request, env, params }: RouteContext) {
   const matchId = requireString(params.id, "id");
   return withRatingWriteLock(env.DB, async () => {
     await recordMatchChange(env.DB, user.id, { action: "UPDATE", id: matchId, input, winningTeam });
-    const match = (await listMatches(env.DB)).find((candidate) => candidate.id === matchId);
+    const match = await findMatch(env.DB, matchId);
     if (!match) {
       throw new ApiError(404, "Match not found");
     }

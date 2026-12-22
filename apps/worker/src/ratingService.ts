@@ -1,5 +1,8 @@
 import {
   listMatches,
+  findMatch,
+  loadReplayWindow,
+  clearReplayWindow,
   listPlayers,
   listSetsForMatches,
   listSnapshots,
@@ -17,7 +20,10 @@ import type { MatchInput, TeamSide, MatchRow, MatchSet, PlayerGender, RatingSnap
 
 export async function recalculateRatings(db: D1Database) {
   const [matches, players] = await Promise.all([listMatches(db), listPlayers(db)]);
-  await db.batch(snapshotStatements(db, replay(matches.reverse(), players)));
+  await db.batch([
+    db.prepare("DELETE FROM rating_snapshots"),
+    ...snapshotStatements(db, replay(matches.reverse(), players)),
+  ]);
 }
 
 type ReplayRow = Omit<
@@ -30,8 +36,8 @@ type ReplayRow = Omit<
   | "teamBPlayer2Name"
 >;
 type Roster = Awaited<ReturnType<typeof listPlayers>>;
-function replay(matches: ReplayRow[], players: Roster) {
-  const ratings = new Map(players.map((player) => [player.id, player.initialRating]));
+function replay(matches: ReplayRow[], players: Roster, ratings = new Map<string, number>()) {
+  for (const player of players) if (!ratings.has(player.id)) ratings.set(player.id, player.initialRating);
   const snapshots: RatingSnapshot[] = [];
 
   for (const match of matches) {
@@ -64,28 +70,41 @@ type Change =
   | { action: "DELETE"; id: string }
   | ({ input: MatchInput; winningTeam: TeamSide } & ({ action: "CREATE" } | { action: "UPDATE"; id: string }));
 
-function compareOrder(a: ReplayRow, b: ReplayRow) {
-  return a.playedAt.localeCompare(b.playedAt) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+function compareOrder(
+  a: Pick<MatchRow, "playedAt" | "createdAt" | "id">,
+  b: Pick<MatchRow, "playedAt" | "createdAt" | "id">,
+) {
+  for (const field of ["playedAt", "createdAt", "id"] as const) {
+    if (a[field] !== b[field]) return a[field] < b[field] ? -1 : 1;
+  }
+  return 0;
+}
+
+async function prepareChange(db: D1Database, actor: string, change: Change) {
+  if (change.action === "CREATE") {
+    const insert = await prepareMatchInsert(db, change.input, change.winningTeam, actor);
+    const key = { id: insert.matchId, playedAt: change.input.playedAt, createdAt: insert.createdAt };
+    return { key, start: key, statements: insert.statements };
+  }
+  const original = await findMatch(db, change.id);
+  if (!original) throw new ApiError(404, "Match not found");
+  if (change.action === "DELETE")
+    return { key: original, start: original, statements: [prepareMatchDelete(db, change.id)] };
+  const key = { id: change.id, createdAt: original.createdAt, playedAt: change.input.playedAt };
+  return {
+    key,
+    start: compareOrder(key, original) < 0 ? key : original,
+    statements: prepareMatchUpdate(db, change.id, change.input, change.winningTeam),
+  };
 }
 
 // Called under the rating write lock. Project the post-edit match order before
 // executing anything so score, receipt, Elo and audit all commit in one D1 batch.
 export async function recordMatchChange(db: D1Database, actorUserId: string, change: Change) {
-  const [history, players] = await Promise.all([listMatches(db), listPlayers(db)]);
-  const original = change.action === "CREATE" ? undefined : history.find((row) => row.id === change.id);
-  if (change.action !== "CREATE" && !original) throw new ApiError(404, "Match not found");
-  const insert =
-    change.action === "CREATE"
-      ? await prepareMatchInsert(db, change.input, change.winningTeam, actorUserId)
-      : undefined;
-  const matchId = change.action === "CREATE" ? insert!.matchId : change.id;
-  const statements =
-    change.action === "CREATE"
-      ? insert!.statements
-      : change.action === "UPDATE"
-        ? prepareMatchUpdate(db, change.id, change.input, change.winningTeam)
-        : [prepareMatchDelete(db, change.id)];
-  const ordered: ReplayRow[] = history.filter((row) => row.id !== matchId);
+  const { key, start, statements } = await prepareChange(db, actorUserId, change);
+  const { id: matchId } = key;
+  const [{ matches, ratings }, players] = await Promise.all([loadReplayWindow(db, start), listPlayers(db)]);
+  const ordered: ReplayRow[] = matches.filter((row) => row.id !== matchId);
   if (change.action !== "DELETE") {
     const { input, winningTeam } = change;
     const [a, b, c, d] = [...input.teamAPlayerIds, ...input.teamBPlayerIds];
@@ -93,7 +112,7 @@ export async function recordMatchChange(db: D1Database, actorUserId: string, cha
     ordered.push({
       id: matchId,
       playedAt: input.playedAt,
-      createdAt: insert?.createdAt ?? original!.createdAt,
+      createdAt: key.createdAt,
       winningTeam,
       isRanked: input.isRanked === false ? 0 : 1,
       isTiebreak: input.sets.length === 3 ? 1 : 0,
@@ -108,8 +127,9 @@ export async function recordMatchChange(db: D1Database, actorUserId: string, cha
     });
   }
   await db.batch([
+    ...(matches.length ? [clearReplayWindow(db, start)] : []),
     ...statements,
-    ...snapshotStatements(db, replay(ordered.sort(compareOrder), players)),
+    ...snapshotStatements(db, replay(ordered.sort(compareOrder), players, ratings)),
     prepareAuditLog(db, { actorUserId, action: change.action, entityType: "MATCH", entityId: matchId }),
   ]);
   return matchId;

@@ -281,18 +281,7 @@ export async function listAuditLog(db: D1Database) {
   return results;
 }
 
-export async function listMatches(db: D1Database, playerId?: string, page?: { limit: number; offset: number }) {
-  const playerFilter = playerId
-    ? `WHERE ? IN (
-        m.teamAPlayer1Id,
-        m.teamAPlayer2Id,
-        m.teamBPlayer1Id,
-        m.teamBPlayer2Id
-      )`
-    : "";
-  const pagination = page ? " LIMIT ? OFFSET ?" : "";
-  const statement = db.prepare(
-    `SELECT
+const matchSelect = `SELECT
         m.id,
         m.playedAt,
         m.createdAt,
@@ -318,7 +307,55 @@ export async function listMatches(db: D1Database, playerId?: string, page?: { li
       JOIN players p2 ON p2.id = m.teamAPlayer2Id
       JOIN players p3 ON p3.id = m.teamBPlayer1Id
       JOIN players p4 ON p4.id = m.teamBPlayer2Id
-      JOIN users u ON u.id = m.enteredByUserId
+      JOIN users u ON u.id = m.enteredByUserId`;
+export function findMatch(db: D1Database, id: string) {
+  return db.prepare(`${matchSelect} WHERE m.id = ?`).bind(id).first<MatchRow>();
+}
+
+type OrderKey = Pick<MatchRow, "playedAt" | "createdAt" | "id">;
+export async function loadReplayWindow(db: D1Database, start: OrderKey) {
+  const key = [start.playedAt, start.createdAt, start.id];
+  const [matches, before] = await Promise.all([
+    db
+      .prepare(`${matchSelect} WHERE (m.playedAt,m.createdAt,m.id) >= (?,?,?) ORDER BY m.playedAt,m.createdAt,m.id`)
+      .bind(...key)
+      .all<MatchRow>(),
+    db
+      .prepare(
+        `SELECT playerId, postRating FROM (
+           SELECT rs.playerId, rs.postRating, ROW_NUMBER() OVER (
+             PARTITION BY rs.playerId ORDER BY m.playedAt DESC, m.createdAt DESC, m.id DESC
+           ) AS position
+           FROM rating_snapshots rs JOIN matches m ON m.id = rs.matchId
+           WHERE (m.playedAt,m.createdAt,m.id) < (?,?,?)
+         ) WHERE position = 1`,
+      )
+      .bind(...key)
+      .all<{ playerId: string; postRating: number }>(),
+  ]);
+  return { matches: matches.results, ratings: new Map(before.results.map((row) => [row.playerId, row.postRating])) };
+}
+
+export function clearReplayWindow(db: D1Database, start: OrderKey) {
+  return db
+    .prepare(
+      "DELETE FROM rating_snapshots WHERE matchId IN (SELECT id FROM matches WHERE (playedAt,createdAt,id) >= (?,?,?))",
+    )
+    .bind(start.playedAt, start.createdAt, start.id);
+}
+
+export async function listMatches(db: D1Database, playerId?: string, page?: { limit: number; offset: number }) {
+  const playerFilter = playerId
+    ? `WHERE ? IN (
+        m.teamAPlayer1Id,
+        m.teamAPlayer2Id,
+        m.teamBPlayer1Id,
+        m.teamBPlayer2Id
+      )`
+    : "";
+  const pagination = page ? " LIMIT ? OFFSET ?" : "";
+  const statement = db.prepare(
+    `${matchSelect}
       ${playerFilter}
       ORDER BY m.playedAt DESC, m.createdAt DESC, m.id DESC${pagination}`,
   );
@@ -401,16 +438,13 @@ export async function snapshotsForMatches(db: D1Database, matchIds: string[]) {
 }
 
 export function snapshotStatements(db: D1Database, snapshots: RatingSnapshot[]) {
-  return [
-    db.prepare("DELETE FROM rating_snapshots"),
-    ...snapshots.map((snapshot) =>
-      db
-        .prepare(
-          "INSERT INTO rating_snapshots (id, matchId, playerId, preRating, postRating, delta) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(createId(), snapshot.matchId, snapshot.playerId, snapshot.preRating, snapshot.postRating, snapshot.delta),
-    ),
-  ];
+  return snapshots.map((snapshot) =>
+    db
+      .prepare(
+        "INSERT INTO rating_snapshots (id, matchId, playerId, preRating, postRating, delta) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .bind(createId(), snapshot.matchId, snapshot.playerId, snapshot.preRating, snapshot.postRating, snapshot.delta),
+  );
 }
 
 function insertSetStatement(db: D1Database, matchId: string, setNumber: number, set: MatchSet): D1PreparedStatement {
