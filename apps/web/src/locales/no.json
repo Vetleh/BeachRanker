@@ -113,6 +113,18 @@
     "clear": "Nullstill filtre",
     "winRate": "Seier %"
   },
+  "quickLog": {
+    "title": "Hurtigføring",
+    "description": "Kampbeskrivelse",
+    "help": "Skriv eller dikter med tastaturet: «Jeg og Håkon vant mot Andreas og Magnus, 21–17 og 23–21». Oppgi poengene til det første laget først. Legg eventuelt til «i går» eller «trening». Sjekk skjemaet før du lagrer.",
+    "preview": "Forhåndsvis kamp",
+    "format": "Oppgi to navn per lag med «mot» mellom lagene, deretter poengene.",
+    "player": "Bruk fire ulike aktive spillere. Skriv navnet ditt i stedet for «jeg» hvis kontoen ikke er koblet til en spiller.",
+    "ambiguous": "Flere spillere passer til et navn. Bruk fulle navn.",
+    "scores": "Oppgi poeng for 1–3 hele sett med en klar vinner, ikke antall sett som 2–0.",
+    "outcome": "Poengene stemmer ikke med oppgitt vinner. Oppgi poengene til det første laget først.",
+    "date": "Oppgi én dato: i dag, i går eller ÅÅÅÅ-MM-DD."
+  },
   "matchForm": {
     "addTitle": "Legg til kamp",
     "correctTitle": "Korriger kamp",

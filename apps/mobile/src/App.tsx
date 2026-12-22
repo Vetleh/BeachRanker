@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -30,7 +31,15 @@ import {
   type Role,
 } from "@beach-ranker/api-client";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { INITIAL_RATING_OPTIONS, validateMatchSets, deriveWinnerFromSets } from "@beach-ranker/domain";
+import {
+  deriveWinnerFromSets,
+  validateMatchSets,
+  hasSameDayLineup,
+  INITIAL_RATING_OPTIONS,
+  parseMatchDraft,
+  type MatchDraft,
+  type MatchDraftError,
+} from "@beach-ranker/domain";
 import { languageOptions } from "./i18n";
 import {
   blankSet,
@@ -618,10 +627,66 @@ const submitNewMatch = createMatchSubmitter({
   remove: SecureStore.deleteItemAsync,
 });
 
+function QuickLog({ disabled, onPreview }: { disabled: boolean; onPreview: (draft: MatchDraft) => void }) {
+  const { players, viewerPlayerId } = useDataContext();
+  const { t } = useLocaleContext();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<MatchDraftError>();
+
+  function preview() {
+    const result = parseMatchDraft(text, { players, viewerPlayerId, now: new Date() });
+    if ("error" in result) return setError(result.error);
+    Keyboard.dismiss();
+    onPreview(result.draft);
+    setOpen(false);
+    setText("");
+  }
+
+  return (
+    <View style={styles.field}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={t("quickLog")}
+        style={styles.secondaryButton}
+        onPress={() => setOpen(!open)}
+      >
+        <Text style={styles.secondaryButtonText}>
+          {t("quickLog")} {open ? "−" : "+"}
+        </Text>
+      </Pressable>
+      {open && (
+        <>
+          <Text style={styles.help}>{t("quickLogHelp")}</Text>
+          <TextInput
+            multiline
+            style={[styles.input, styles.quickLogInput]}
+            value={text}
+            accessibilityLabel={t("quickLogDescription")}
+            placeholder={t("quickLogDescription")}
+            placeholderTextColor={colors.muted}
+            onChangeText={(value) => {
+              setText(value);
+              setError(undefined);
+            }}
+          />
+          {error && (
+            <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.help}>
+              {t(`quickLog_${error}`)}
+            </Text>
+          )}
+          <SecondaryButton disabled={disabled || !text.trim()} label={t("quickLogPreview")} onPress={preview} />
+        </>
+      )}
+    </View>
+  );
+}
+
 function MatchForm({ editingMatch }: { editingMatch?: Match }) {
   const { api, user } = useAuthContext();
   const submitting = useRef(false);
-  const { players, refreshAfterMatchChange } = useDataContext();
+  const { players, matches, refreshAfterMatchChange } = useDataContext();
   const { t } = useLocaleContext();
   const navigation = useNavigation();
   const [playedAt, setPlayedAt] = useState(() => dateFromPlayedAt(editingMatch?.playedAt));
@@ -639,6 +704,8 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
   const divisions = new Set(players.filter((player) => selected.includes(player.id)).map((player) => player.gender));
   const mixedDivisions = divisions.size > 1;
   const countsForRanking = isRanked && !mixedDivisions;
+  const playedOn = toMatchPlayedAtIso(playedAt).slice(0, 10);
+  const duplicate = hasSameDayLineup(matches, playedOn, selected, editingMatch?.id);
 
   function setPlayer(team: "A" | "B", index: number, playerId: string) {
     const setter = team === "A" ? setTeamAPlayerIds : setTeamBPlayerIds;
@@ -711,7 +778,19 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
 
   return (
     <Screen compactTop>
-      <DateField label={t("playedOn")} value={playedAt} onChange={setPlayedAt} />
+      {!editingMatch && (
+        <QuickLog
+          disabled={busy}
+          onPreview={(draft) => {
+            setPlayedAt(dateFromPlayedAt(draft.playedOn));
+            setTeamAPlayerIds(draft.teamAPlayerIds);
+            setTeamBPlayerIds(draft.teamBPlayerIds);
+            setSets(draft.sets);
+            setIsRanked(draft.isRanked);
+          }}
+        />
+      )}
+      <DateField key={playedOn} label={t("playedOn")} value={playedAt} onChange={setPlayedAt} />
       {teamAPlayerIds.map((value, index) => (
         <PlayerPicker
           key={`a-${index}`}
@@ -770,6 +849,11 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
         <Switch accessible={false} value={countsForRanking} disabled={mixedDivisions} onValueChange={setIsRanked} />
         <Text style={styles.checkboxLabel}>{t("countForRanking")}</Text>
       </Pressable>
+      {duplicate && (
+        <Text accessibilityLiveRegion="polite" style={styles.help}>
+          {t("duplicateWarning")}
+        </Text>
+      )}
       {mixedDivisions && (
         <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.help}>
           {t("mixedDivisions")}
@@ -1256,7 +1340,12 @@ function formatMonthYear(value: Date, locale: string) {
 
 function PrimaryButton({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
   return (
-    <Pressable style={[styles.primaryButton, disabled && styles.disabled]} disabled={disabled} onPress={onPress}>
+    <Pressable
+      accessibilityRole="button"
+      style={[styles.primaryButton, disabled && styles.disabled]}
+      disabled={disabled}
+      onPress={onPress}
+    >
       <Text style={styles.primaryButtonText}>{label}</Text>
     </Pressable>
   );
@@ -1264,7 +1353,12 @@ function PrimaryButton({ label, disabled, onPress }: { label: string; disabled?:
 
 function SecondaryButton({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
   return (
-    <Pressable style={[styles.secondaryButton, disabled && styles.disabled]} disabled={disabled} onPress={onPress}>
+    <Pressable
+      accessibilityRole="button"
+      style={[styles.secondaryButton, disabled && styles.disabled]}
+      disabled={disabled}
+      onPress={onPress}
+    >
       <Text style={styles.secondaryButtonText}>{label}</Text>
     </Pressable>
   );
@@ -1292,7 +1386,7 @@ function Screen({
 
   return (
     <SafeAreaView edges={["left", "right"]} style={styles.safeScreen}>
-      <ScrollView style={styles.scrollScreen} contentContainerStyle={contentStyle}>
+      <ScrollView style={styles.scrollScreen} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
     </SafeAreaView>
@@ -1517,6 +1611,11 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 13,
     lineHeight: 18,
+  },
+  quickLogInput: {
+    minHeight: 84,
+    paddingVertical: 10,
+    textAlignVertical: "top",
   },
   input: {
     minHeight: 46,

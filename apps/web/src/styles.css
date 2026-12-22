@@ -25,6 +25,7 @@ body {
 
 button,
 input,
+textarea,
 select {
   font: inherit;
 }
@@ -663,6 +664,7 @@ fieldset {
 }
 
 input,
+textarea,
 select {
   width: 100%;
   min-height: 44px;
@@ -753,6 +755,23 @@ select {
 .match-entry {
   max-width: 850px;
   margin: auto;
+}
+.quick-log {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.quick-log button {
+  justify-self: start;
+  gap: 8px;
+}
+.quick-log p {
+  margin: 0;
+}
+.quick-log textarea {
+  padding-block: 9px;
+  resize: vertical;
 }
 .match-form > label {
   max-width: 260px;

@@ -112,6 +112,18 @@
     "clear": "Clear filters",
     "winRate": "Win rate"
   },
+  "quickLog": {
+    "title": "Quick log",
+    "description": "Match description",
+    "help": "Type or dictate with your keyboard: “Me and Håkon beat Andreas and Magnus 21–17 and 23–21”. Give the first team’s points first. Add “yesterday” or “training” if needed. Review the form before saving.",
+    "preview": "Preview match",
+    "format": "Use two names per team, separated by “vs”, then the scores.",
+    "player": "Use four different active players. If your account isn’t linked, use your name instead of “me”.",
+    "ambiguous": "More than one player matches a name. Use full names.",
+    "scores": "Give points for 1–3 complete sets with a clear winner, not a set count like 2–0.",
+    "outcome": "The scores disagree with the stated winner. Give the first team’s points first.",
+    "date": "Use one date: today, yesterday or YYYY-MM-DD."
+  },
   "matchForm": {
     "addTitle": "Add Match",
     "correctTitle": "Correct Match",

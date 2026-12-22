@@ -8,6 +8,7 @@ import { mergeMatches } from "./matches";
 export type DataState = {
   players: Player[];
   rankings: Ranking[];
+  viewerPlayerId: string | null;
   matches: Match[];
   matchesHasMore: boolean;
   loading: boolean;
@@ -25,6 +26,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const { t } = useLocaleContext();
   const [players, setPlayers] = useState<Player[]>([]);
   const [rankings, setRankings] = useState<Ranking[]>([]);
+  const [viewerPlayerId, setViewerPlayerId] = useState<string | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
   const [matchesHasMore, setMatchesHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -48,6 +50,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
         setPlayers(playersResult.players);
         setRankings(rankingsResult.rankings);
+        setViewerPlayerId(rankingsResult.viewerPlayerId ?? null);
         setMatches(matchesResult.matches);
         setMatchesHasMore(matchesResult.hasMore);
         setMatchRefreshFailed(false);
@@ -102,6 +105,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       value={{
         players,
         rankings,
+        viewerPlayerId,
         matches,
         matchesHasMore,
         loading,

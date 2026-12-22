@@ -49,7 +49,7 @@ const match: Match = {
 };
 const mockUser = { id: "user-1", role: "PLAYER" };
 const mockApi = {
-  rankings: async () => ({ rankings }),
+  rankings: async () => ({ rankings, viewerPlayerId: "a" }),
   players: async () => ({ players: rankings }),
   matches: jest.fn<
     Promise<{ matches: Match[]; hasMore: boolean }>,
@@ -75,11 +75,9 @@ jest.mock("../features/auth/AuthProvider", () => {
     useAuthContext: () => jest.requireActual("react").useContext(AuthContext),
   };
 });
-jest.mock(
-  "@beach-ranker/domain",
-  () => ({ ...jest.requireActual("../../../../packages/domain/src/matchRules"), INITIAL_RATING_OPTIONS: [1500] }),
-  { virtual: true },
-);
+jest.mock("@beach-ranker/domain", () => jest.requireActual("../../../../packages/domain/dist/index.js"), {
+  virtual: true,
+});
 // Jest resolves CommonJS while the shared client exposes only its ESM entry point.
 jest.mock("@beach-ranker/api-client", () => jest.requireActual("../../../../packages/api-client/src/matchSubmission"), {
   virtual: true,
@@ -280,6 +278,51 @@ it("persists the submission key before dispatching a create request", async () =
   expect(mockApi.createMatch).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText("Lagre kamp"));
   expect(mockApi.createMatch).toHaveBeenCalledTimes(1);
+});
+
+it("previews a dictated training match and a duplicate warning before one explicit save", async () => {
+  const members = rankings.map(({ id, name }) => ({ id, name, delta: 0 }));
+  mockApi.matches.mockResolvedValueOnce({
+    matches: [
+      {
+        id: "previous",
+        playedAt: "2026-01-02T12:00:00Z",
+        teamA: members.slice(2, 4),
+        teamB: members.slice(0, 2),
+        winningTeam: "A",
+        isRanked: false,
+        rated: false,
+        isTiebreak: false,
+        sets: [{ teamAPoints: 21, teamBPoints: 17 }],
+        enteredBy: { id: "u", displayName: "Admin" },
+      },
+    ],
+    hasMore: false,
+  });
+  await openMatchForm();
+  await fireEvent.press(screen.getByRole("button", { name: "Hurtigføring", expanded: false }));
+  const description = screen.getByLabelText("Kampbeskrivelse");
+  const preview = screen.getByRole("button", { name: "Forhåndsvis kamp" });
+  await fireEvent.changeText(description, "Jeg og Bjørn tapte mot Carl og David 21-17");
+  await fireEvent.press(preview);
+  expect(screen.getByRole("alert")).toHaveTextContent(/vinner/i);
+  await fireEvent.changeText(description, "Trening: Jeg og Bjørn vant mot Carl og David 21 til 17 2026-01-02");
+  await fireEvent.press(preview);
+  expect(screen.queryByLabelText("Kampbeskrivelse")).toBeNull();
+  expect(screen.getByText(/allerede en kamp/i)).toBeTruthy();
+  expect(screen.getByRole("switch", { checked: false, disabled: false })).toBeTruthy();
+  expect(screen.getByLabelText("Sett 1, Lag B")).toHaveDisplayValue("17");
+  expect(mockApi.createMatch).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText("Sett 1, Lag B"), "16");
+  await fireEvent.press(screen.getByText("Lagre kamp"));
+  expect(mockApi.createMatch).toHaveBeenCalledTimes(1);
+  expect(mockApi.createMatch.mock.calls[0][0]).toMatchObject({
+    teamAPlayerIds: ["a", "b"],
+    teamBPlayerIds: ["c", "d"],
+    playedAt: "2026-01-02T12:00:00.000Z",
+    sets: [{ teamAPoints: 21, teamBPoints: 16 }],
+    isRanked: false,
+  });
 });
 
 it("explains why mixed divisions cannot count and submits an unranked match", async () => {

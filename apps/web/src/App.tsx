@@ -9,7 +9,8 @@ import type { Match, Player, PlayerGender, PlayerInsights, Ranking, Role, User }
 import { RankingsView, type RankingFilters } from "./features/rankings/RankingsView";
 import { useAppData } from "./useAppData";
 import { createMatchSubmitter, SubmissionStorageError } from "@beach-ranker/api-client";
-import { INITIAL_RATING_OPTIONS, validateMatchSets } from "@beach-ranker/domain";
+import { hasSameDayLineup, INITIAL_RATING_OPTIONS, validateMatchSets } from "@beach-ranker/domain";
+import { QuickLog } from "./features/matches/QuickLog";
 import {
   emptySets,
   normalizeSets,
@@ -264,6 +265,7 @@ export function App() {
               key={editingMatch?.id ?? "new"}
               userId={user.id}
               players={players}
+              viewerPlayerId={viewerPlayerId}
               existingMatches={matches}
               editingMatch={editingMatch}
               t={t}
@@ -815,6 +817,7 @@ const submitNewMatch = createMatchSubmitter({
 function MatchForm({
   userId,
   players,
+  viewerPlayerId,
   existingMatches,
   editingMatch,
   t,
@@ -823,6 +826,7 @@ function MatchForm({
 }: {
   userId: string;
   players: Player[];
+  viewerPlayerId: string | null;
   existingMatches: Match[];
   editingMatch: Match | null;
   t: Translator;
@@ -862,22 +866,7 @@ function MatchForm({
   const mixed = new Set(selectedPlayers.map((player) => player.gender)).size > 1;
   const countsForRanking = isRanked && !mixed;
   const winner = numericSets && !validateMatchSets(numericSets, countsForRanking) ? deriveWinner(numericSets) : null;
-  const duplicateMatch = useMemo(() => {
-    const selected = new Set(selectedPlayerIds.filter(Boolean));
-    if (selected.size !== 4 || selectedPlayerIds.some((playerId) => !playerId)) {
-      return false;
-    }
-
-    return existingMatches.some((match) => {
-      if (match.id === editingMatch?.id || match.playedAt.slice(0, 10) !== playedAt) {
-        return false;
-      }
-      return (
-        new Set([...match.teamA, ...match.teamB].map((player) => player.id)).size === 4 &&
-        [...match.teamA, ...match.teamB].every((player) => selected.has(player.id))
-      );
-    });
-  }, [editingMatch?.id, existingMatches, playedAt, selectedPlayerIds]);
+  const duplicateMatch = hasSameDayLineup(existingMatches, playedAt, selectedPlayerIds, editingMatch?.id);
 
   function setPlayer(team: "A" | "B", index: number, playerId: string) {
     if (playerId && selectedPlayerIds.includes(playerId)) {
@@ -977,6 +966,23 @@ function MatchForm({
           </button>
         )}
       </div>
+      {!editingMatch && (
+        <QuickLog
+          t={t}
+          players={players}
+          viewerPlayerId={viewerPlayerId}
+          disabled={saving}
+          onPreview={(draft) => {
+            setPlayedAt(draft.playedOn);
+            setTeamAPlayerIds(draft.teamAPlayerIds);
+            setTeamBPlayerIds(draft.teamBPlayerIds);
+            setSets(draft.sets);
+            setIsRanked(draft.isRanked);
+            setError("");
+            setSuccess("");
+          }}
+        />
+      )}
       <form className="match-form" onSubmit={submit} noValidate>
         <label>
           {t("matchForm.playedOn")}
@@ -1060,7 +1066,11 @@ function MatchForm({
             </button>
           </div>
         </div>
-        {duplicateMatch && <p className="form-warning">{t("matchForm.duplicateWarning")}</p>}
+        {duplicateMatch && (
+          <p className="form-warning" role="status">
+            {t("matchForm.duplicateWarning")}
+          </p>
+        )}
         {mixed && (
           <p className="form-warning" role="status">
             {t("matchForm.mixed")}

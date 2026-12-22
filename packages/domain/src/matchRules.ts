@@ -75,3 +75,19 @@ export function hasUniquePlayers(teamAPlayerIds: string[], teamBPlayerIds: strin
 export function formatScore(sets: MatchSetScore[]) {
   return sets.map((set) => `${set.teamAPoints}-${set.teamBPoints}`).join(", ");
 }
+
+/** Advisory only: the same four players may play several matches on a given day. */
+export function hasSameDayLineup(
+  matches: { id: string; playedAt: string; teamA: { id: string }[]; teamB: { id: string }[] }[],
+  playedOn: string,
+  playerIds: string[],
+  editingId?: string,
+) {
+  const selected = new Set(playerIds);
+  if (selected.size !== 4 || selected.has("")) return false;
+  return matches.some((match) => {
+    if (match.id === editingId || match.playedAt.slice(0, 10) !== playedOn) return false;
+    const lineup = [...match.teamA, ...match.teamB].map((player) => player.id);
+    return new Set(lineup).size === 4 && lineup.every((id) => selected.has(id));
+  });
+}

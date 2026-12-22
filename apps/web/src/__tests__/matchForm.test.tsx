@@ -194,6 +194,7 @@ describe("match player selection", () => {
     window.history.pushState(null, "", "/matches/morning/edit");
     render(<App />);
     const score = await screen.findByLabelText("Set 1 Team B points");
+    expect(screen.queryByRole("button", { name: "Quick log" })).not.toBeInTheDocument();
     fireEvent.change(score, { target: { value: "17" } });
     vi.mocked(api.rankings).mockRejectedValueOnce(new Error("Network unavailable"));
     fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
@@ -224,6 +225,58 @@ describe("match player selection", () => {
     expect(await form.findByRole("status")).toHaveTextContent("Player added.");
     expect(field).toHaveValue("");
     expect(form.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("previews a local draft in the editable form and saves only the reviewed result", async () => {
+    vi.mocked(api.rankings).mockResolvedValue({ rankings: [], viewerPlayerId: "alice" });
+    const members = players.map(({ id, name }) => ({ id, name, delta: 0 }));
+    vi.mocked(api.matches).mockResolvedValue({
+      matches: [
+        {
+          id: "previous",
+          playedAt: "2026-01-02T12:00:00Z",
+          teamA: members.slice(2),
+          teamB: members.slice(0, 2),
+          winningTeam: "A",
+          isRanked: false,
+          rated: false,
+          isTiebreak: false,
+          sets: [{ teamAPoints: 21, teamBPoints: 17 }],
+          enteredBy: { id: "u", displayName: "Admin" },
+        },
+      ],
+      hasMore: false,
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /add match/i }));
+    const toggle = screen.getByRole("button", { name: "Quick log", expanded: false });
+    choosePlayer("Team A player 1", "Dan Dune");
+    fireEvent.click(toggle);
+    const description = screen.getByLabelText("Match description");
+    const preview = screen.getByRole("button", { name: "Preview match" });
+    fireEvent.change(description, { target: { value: "Me and Bob beat Cara and Dan 2-0" } });
+    fireEvent.click(preview);
+    expect(screen.getByRole("alert")).toHaveTextContent(/points/i);
+    expect(screen.getByLabelText("Team A player 1")).toHaveValue("Dan Dune");
+    fireEvent.change(description, { target: { value: "Me and Bob beat Cara and Dan 21 to 18 2026-01-02" } });
+    fireEvent.click(preview);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByLabelText("Team A player 1")).toHaveValue("Alice Anders");
+    expect(screen.getByLabelText("Played on")).toHaveValue("2026-01-02");
+    expect(screen.getByText(/already exists on this date/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unranked", pressed: true })).toBeInTheDocument();
+    expect(api.createMatch).not.toHaveBeenCalled();
+    expect(api.matches).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText("Set 1 Team B points"), { target: { value: "16" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save match" }));
+    await waitFor(() => expect(api.createMatch).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.createMatch).mock.calls[0][0]).toMatchObject({
+      teamAPlayerIds: ["alice", "bob"],
+      teamBPlayerIds: ["cara", "dan"],
+      playedAt: "2026-01-02T12:00:00.000Z",
+      sets: [{ teamAPoints: 21, teamBPoints: 16 }],
+      isRanked: false,
+    });
   });
 
   it("searches player select options and blocks already selected players across teams", async () => {
