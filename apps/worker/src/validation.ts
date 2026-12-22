@@ -95,8 +95,8 @@ export function parseMatch(input: unknown): MatchInput {
   };
 }
 
-export function deriveWinnerFromSets(sets: MatchSet[]): TeamSide {
-  const validationError = validateMatchSets(sets);
+export function deriveWinnerFromSets(sets: MatchSet[], ranked = true): TeamSide {
+  const validationError = validateMatchSets(sets, ranked);
   if (validationError) {
     throw new ApiError(400, validationError);
   }

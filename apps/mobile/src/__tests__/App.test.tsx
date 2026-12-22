@@ -38,7 +38,11 @@ jest.mock("../features/auth/AuthProvider", () => {
     useAuthContext: () => jest.requireActual("react").useContext(AuthContext),
   };
 });
-jest.mock("@beach-ranker/domain", () => ({ INITIAL_RATING_OPTIONS: [1500] }), { virtual: true });
+jest.mock(
+  "@beach-ranker/domain",
+  () => ({ ...jest.requireActual("../../../../packages/domain/src/matchRules"), INITIAL_RATING_OPTIONS: [1500] }),
+  { virtual: true },
+);
 jest.mock(
   "react-native-safe-area-context",
   () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
@@ -136,6 +140,22 @@ it("requires an explicit score even for zero after clearing and blurring a field
     await fireEvent.changeText(score, "0");
     await fireEvent.press(screen.getByText("Lagre kamp"));
     expect(mockApi.createMatch.mock.calls[0][0].sets[1]).toEqual({ teamAPoints: 21, teamBPoints: 0 });
+  } finally {
+    alert.mockRestore();
+  }
+});
+
+it("prevents a third set after two straight wins", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    await selectMixedTeams();
+    await enterSetScores();
+    await fireEvent.press(screen.getByText("Legg til sett"));
+    await fireEvent.changeText(screen.getByLabelText("Sett 3, Lag A"), "15");
+    await fireEvent.changeText(screen.getByLabelText("Sett 3, Lag B"), "13");
+    await fireEvent.press(screen.getByText("Lagre kamp"));
+    expect(mockApi.createMatch).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(expect.stringMatching(/tredje sett/i));
   } finally {
     alert.mockRestore();
   }

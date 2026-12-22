@@ -26,7 +26,7 @@ import {
   type Role,
 } from "@beach-ranker/api-client";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { INITIAL_RATING_OPTIONS } from "@beach-ranker/domain";
+import { INITIAL_RATING_OPTIONS, validateMatchSets, deriveWinnerFromSets } from "@beach-ranker/domain";
 import { languageOptions } from "./i18n";
 import {
   blankSet,
@@ -597,6 +597,10 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
     const numericSets = normalizeSets(sets);
     if (!numericSets) {
       Alert.alert(t("enterScores"));
+      return;
+    }
+    if (validateMatchSets(numericSets, countsForRanking) || !deriveWinnerFromSets(numericSets)) {
+      Alert.alert(t("invalidScores"));
       return;
     }
     const payload: MatchPayload = {

@@ -843,12 +843,12 @@ function MatchForm({
   }, [editingMatch]);
 
   const numericSets = useMemo(() => normalizeSets(sets), [sets]);
-  const winner = numericSets && !validateMatchSets(numericSets) ? deriveWinner(numericSets) : null;
   const isTiebreak = sets.length >= 3;
   const selectedPlayerIds = useMemo(() => [...teamAPlayerIds, ...teamBPlayerIds], [teamAPlayerIds, teamBPlayerIds]);
   const selectedPlayers = players.filter((player) => selectedPlayerIds.includes(player.id));
   const mixed = new Set(selectedPlayers.map((player) => player.gender)).size > 1;
   const countsForRanking = isRanked && !mixed;
+  const winner = numericSets && !validateMatchSets(numericSets, countsForRanking) ? deriveWinner(numericSets) : null;
   const duplicateMatch = useMemo(() => {
     const selected = new Set(selectedPlayerIds.filter(Boolean));
     if (selected.size !== 4 || selectedPlayerIds.some((playerId) => !playerId)) {
@@ -898,7 +898,7 @@ function MatchForm({
       setError(t("matchForm.missingScores"));
       return;
     }
-    if (validateMatchSets(numericSets)) {
+    if (validateMatchSets(numericSets, countsForRanking)) {
       setError(t("matchForm.invalidScores"));
       return;
     }

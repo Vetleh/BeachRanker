@@ -153,3 +153,14 @@ it("keeps the unaffected Elo prefix and agrees with a full replay after backdati
   expect((await send("", match, "one", later, "DELETE")).status).toBe(204);
   await checkReplay();
 }, 15000);
+
+it("rejects set totals entered as points and third sets after straight wins", async () => {
+  for (const sets of [
+    [{ teamAPoints: 2, teamBPoints: 0 }],
+    [...match.sets, ...match.sets, { teamAPoints: 15, teamBPoints: 10 }],
+  ]) {
+    expect((await send("invalid", { ...match, sets })).status).toBe(400);
+  }
+  expect(await counts()).toEqual({ games: 0, ratings: 0, logs: 0 });
+  await saved(await send("valid", { ...match, sets: [{ teamAPoints: 15, teamBPoints: 10 }] }));
+});

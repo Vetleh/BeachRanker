@@ -5,7 +5,7 @@ export type MatchSetScore = {
   teamBPoints: number;
 };
 
-export function validateMatchSets(sets: MatchSetScore[]): string | null {
+export function validateMatchSets(sets: MatchSetScore[], ranked = true): string | null {
   if (sets.length === 0) {
     return "A match must contain at least one set.";
   }
@@ -26,6 +26,15 @@ export function validateMatchSets(sets: MatchSetScore[]): string | null {
     if (set.teamAPoints === set.teamBPoints || high - low < 2) {
       return `Set ${index + 1} must have a winner by at least two points.`;
     }
+    // Unranked single-set drills may use a custom target, not a match total.
+    if (!ranked && sets.length === 1 && high >= 3) continue;
+    const complete = (target: number) => high === target || (high > target && high - low === 2);
+    if (!complete(index === 2 ? 15 : 21) && !(sets.length === 1 && complete(15))) {
+      return `Set ${index + 1} must end at the target score or after a two-point deuce win.`;
+    }
+  }
+  if (sets.length === 3 && deriveWinnerFromSets(sets.slice(0, 2)) !== null) {
+    return "A third set is only played after splitting the first two sets.";
   }
 
   return null;

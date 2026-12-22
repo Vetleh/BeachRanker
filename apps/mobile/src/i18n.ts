@@ -71,6 +71,8 @@ const translations = {
     saveCorrection: "Lagre korrigering",
     saveMatch: "Lagre kamp",
     selectFourUnique: "Velg fire unike spillere.",
+    invalidScores:
+      "Spill til 21 og vinn med minst to poeng. Enkeltsett kan også gå til 15. Spill tredje sett bare ved 1–1, til 15.",
     enterScores: "Skriv inn poeng for begge lag i hvert sett, også 0.",
     couldNotSaveMatch: "Kunne ikke lagre kampen",
     requestFailed: "Forespørselen feilet",
@@ -160,6 +162,7 @@ const translations = {
     saveCorrection: "Save correction",
     saveMatch: "Save match",
     selectFourUnique: "Select four unique players.",
+    invalidScores: "Play to 21, win by two. A single set can also go to 15. Play a third set only at 1–1, to 15.",
     enterScores: "Enter a score for both teams in every set, including 0.",
     couldNotSaveMatch: "Could not save match",
     requestFailed: "Request failed",

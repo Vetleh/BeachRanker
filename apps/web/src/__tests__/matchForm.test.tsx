@@ -308,6 +308,13 @@ describe("match player selection", () => {
       fireEvent.change(screen.getByLabelText(`Set ${i + 1} Team A points`), { target: { value: String(a) } });
       fireEvent.change(screen.getByLabelText(`Set ${i + 1} Team B points`), { target: { value: String(b) } });
     });
+    fireEvent.change(screen.getByLabelText("Set 2 Team B points"), { target: { value: "16" } });
+    fireEvent.change(screen.getByLabelText("Set 2 Team A points"), { target: { value: "21" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save match" }));
+    expect(api.createMatch).not.toHaveBeenCalled();
+    expect(screen.getByText(/third set only/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Set 2 Team B points"), { target: { value: "21" } });
+    fireEvent.change(screen.getByLabelText("Set 2 Team A points"), { target: { value: "18" } });
     fireEvent.click(screen.getByRole("button", { name: "Save match" }));
 
     await waitFor(() => expect(api.createMatch).toHaveBeenCalled());

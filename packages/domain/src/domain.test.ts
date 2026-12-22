@@ -59,3 +59,24 @@ describe("domain rules", () => {
     expect(validateMatchSets([{ teamAPoints: 21, teamBPoints: 20 }])).not.toBeNull();
   });
 });
+
+it("accepts completed single sets, deuce and deciding sets without treating set counts as points", () => {
+  const score = (teamAPoints: number, teamBPoints: number) => ({ teamAPoints, teamBPoints });
+  expect(validateMatchSets([score(11, 8)], false)).toBeNull();
+  expect(validateMatchSets([score(2, 0)], false)).not.toBeNull();
+  const a = score(21, 17),
+    b = score(19, 21),
+    final = score(16, 14);
+  for (const sets of [[score(15, 0)], [score(21, 0)], [score(17, 15)], [score(22, 20)], [a, a], [a, b, final]])
+    expect(validateMatchSets(sets)).toBeNull();
+  for (const sets of [
+    [score(2, 0)],
+    [score(22, 18)],
+    [score(14, 9)],
+    [a, a, final],
+    [b, b, final],
+    [a, b, score(21, 10)],
+    [score(15, 8), a],
+  ])
+    expect(validateMatchSets(sets)).not.toBeNull();
+});

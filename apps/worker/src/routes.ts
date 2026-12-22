@@ -261,7 +261,7 @@ async function addMatch({ request, env }: RouteContext) {
   const input = parseMatch(await readJson(request));
   validateUniquePlayers(input.teamAPlayerIds, input.teamBPlayerIds);
   await assertPlayersExist(env, [...input.teamAPlayerIds, ...input.teamBPlayerIds]);
-  const winningTeam = deriveWinnerFromSets(input.sets);
+  const winningTeam = deriveWinnerFromSets(input.sets, input.isRanked);
   const idempotencyKey = request.headers.get("idempotency-key")?.trim() || undefined;
   if (idempotencyKey && idempotencyKey.length > 128) {
     throw new ApiError(400, "Idempotency-Key is too long");
@@ -297,7 +297,7 @@ async function correctMatch({ request, env, params }: RouteContext) {
   const input = parseMatch(await readJson(request));
   validateUniquePlayers(input.teamAPlayerIds, input.teamBPlayerIds);
   await assertPlayersExist(env, [...input.teamAPlayerIds, ...input.teamBPlayerIds]);
-  const winningTeam = deriveWinnerFromSets(input.sets);
+  const winningTeam = deriveWinnerFromSets(input.sets, input.isRanked);
   const matchId = requireString(params.id, "id");
   return withRatingWriteLock(env.DB, async () => {
     await recordMatchChange(env.DB, user.id, { action: "UPDATE", id: matchId, input, winningTeam });
