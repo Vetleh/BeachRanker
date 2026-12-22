@@ -164,6 +164,17 @@ export async function countActivePlayers(db: D1Database, playerIds: string[]) {
 }
 
 export async function createMatch(db: D1Database, input: MatchInput, winningTeam: "A" | "B", enteredByUserId: string) {
+  const { matchId, statements } = await prepareMatchInsert(db, input, winningTeam, enteredByUserId);
+  await db.batch(statements);
+  return matchId;
+}
+
+export async function prepareMatchInsert(
+  db: D1Database,
+  input: MatchInput,
+  winningTeam: "A" | "B",
+  enteredByUserId: string,
+) {
   const matchId = createId();
   const isTiebreak = input.isTiebreak ?? input.sets.length >= 3;
   const isRanked = input.isRanked ?? true;
@@ -197,9 +208,7 @@ export async function createMatch(db: D1Database, input: MatchInput, winningTeam
       : []),
     ...input.sets.map((set, index) => insertSetStatement(db, matchId, index + 1, set)),
   ];
-  await db.batch(statements);
-
-  return matchId;
+  return { matchId, createdAt: timestamp, statements };
 }
 
 async function requestHash(input: MatchInput) {
@@ -224,14 +233,10 @@ export async function findMatchIdByIdempotencyKey(db: D1Database, userId: string
   return receipt.matchId;
 }
 
-export async function updateMatch(db: D1Database, matchId: string, input: MatchInput, winningTeam: "A" | "B") {
-  const existing = await db.prepare("SELECT id FROM matches WHERE id = ?").bind(matchId).first<{ id: string }>();
-  if (!existing) {
-    return false;
-  }
+export function prepareMatchUpdate(db: D1Database, matchId: string, input: MatchInput, winningTeam: "A" | "B") {
   const isTiebreak = input.isTiebreak ?? input.sets.length >= 3;
   const isRanked = input.isRanked ?? true;
-  await db.batch([
+  return [
     db
       .prepare(
         "UPDATE matches SET playedAt = ?, winningTeam = ?, isTiebreak = ?, isRanked = ?, teamAPlayer1Id = ?, teamAPlayer2Id = ?, teamBPlayer1Id = ?, teamBPlayer2Id = ?, updatedAt = ? WHERE id = ?",
@@ -250,27 +255,21 @@ export async function updateMatch(db: D1Database, matchId: string, input: MatchI
       ),
     db.prepare("DELETE FROM match_sets WHERE matchId = ?").bind(matchId),
     ...input.sets.map((set, index) => insertSetStatement(db, matchId, index + 1, set)),
-  ]);
-  return true;
+  ];
 }
 
-export async function deleteMatch(db: D1Database, matchId: string) {
-  const existing = await db.prepare("SELECT id FROM matches WHERE id = ?").bind(matchId).first<{ id: string }>();
-  if (!existing) {
-    return false;
-  }
-  await db.prepare("DELETE FROM matches WHERE id = ?").bind(matchId).run();
-  return true;
+export function prepareMatchDelete(db: D1Database, matchId: string) {
+  return db.prepare("DELETE FROM matches WHERE id = ?").bind(matchId);
 }
 
-export async function addAuditLog(
-  db: D1Database,
-  input: { actorUserId: string; action: string; entityType: string; entityId: string },
-) {
-  await db
+type AuditEntry = { actorUserId: string; action: string; entityType: string; entityId: string };
+export async function addAuditLog(db: D1Database, input: AuditEntry) {
+  await prepareAuditLog(db, input).run();
+}
+export function prepareAuditLog(db: D1Database, input: AuditEntry) {
+  return db
     .prepare("INSERT INTO audit_log (id, actorUserId, action, entityType, entityId) VALUES (?, ?, ?, ?, ?)")
-    .bind(createId(), input.actorUserId, input.action, input.entityType, input.entityId)
-    .run();
+    .bind(createId(), input.actorUserId, input.action, input.entityType, input.entityId);
 }
 
 export async function listAuditLog(db: D1Database) {
@@ -296,6 +295,7 @@ export async function listMatches(db: D1Database, playerId?: string, page?: { li
     `SELECT
         m.id,
         m.playedAt,
+        m.createdAt,
         m.winningTeam,
         m.isTiebreak,
         m.isRanked,
@@ -400,8 +400,8 @@ export async function snapshotsForMatches(db: D1Database, matchIds: string[]) {
   return results;
 }
 
-export async function replaceAllSnapshots(db: D1Database, snapshots: RatingSnapshot[]) {
-  await db.batch([
+export function snapshotStatements(db: D1Database, snapshots: RatingSnapshot[]) {
+  return [
     db.prepare("DELETE FROM rating_snapshots"),
     ...snapshots.map((snapshot) =>
       db
@@ -410,7 +410,7 @@ export async function replaceAllSnapshots(db: D1Database, snapshots: RatingSnaps
         )
         .bind(createId(), snapshot.matchId, snapshot.playerId, snapshot.preRating, snapshot.postRating, snapshot.delta),
     ),
-  ]);
+  ];
 }
 
 function insertSetStatement(db: D1Database, matchId: string, setNumber: number, set: MatchSet): D1PreparedStatement {

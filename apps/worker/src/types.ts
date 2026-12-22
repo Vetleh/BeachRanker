@@ -43,6 +43,7 @@ export type MatchInput = {
 };
 
 export type MatchRow = {
+  createdAt: string;
   id: string;
   playedAt: string;
   winningTeam: TeamSide;

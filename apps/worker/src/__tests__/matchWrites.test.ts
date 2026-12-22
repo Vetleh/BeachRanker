@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createSessionToken } from "../auth";
 import type { Env } from "../env";
 import worker from "../index";
+import { handleApi } from "../routes";
 
 const runtime = new Miniflare({
   modules: true,
@@ -49,14 +50,17 @@ afterAll(() => runtime.dispose());
 beforeEach(async () => {
   for (const table of ["match_idempotency", "matches", "audit_log"]) await env.DB.prepare(`DELETE FROM ${table}`).run();
 });
-async function send(key: string, body = match, user = "one", id = "", method = "POST") {
+async function request(key: string, body = match, user = "one", id = "", method = "POST") {
   const token = await createSessionToken(env, user);
   const req = new Request(`https://beach.test/api/matches${id ? `/${id}` : ""}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key, "Content-Type": "application/json" },
     body: method === "DELETE" ? undefined : JSON.stringify(body),
   });
-  return worker.fetch(req, env);
+  return req;
+}
+async function send(...args: Parameters<typeof request>) {
+  return worker.fetch(await request(...args), env);
 }
 async function counts() {
   return env.DB.prepare(
@@ -83,4 +87,41 @@ it("never resurrects a deleted match on a late retry", async () => {
   expect((await send("", match, "one", id, "DELETE")).status).toBe(204);
   expect((await send("gone")).status).toBe(409);
   expect(await counts()).toEqual({ games: 0, ratings: 0, logs: 2 });
+});
+
+it.each(["POST", "PATCH", "DELETE"])("rolls back the entire %s when the audit insert fails", async (method) => {
+  const id = method === "POST" ? "" : await saved(await send("original"));
+  const before = await counts();
+  await env.DB.prepare(
+    "CREATE TRIGGER fail_log BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT,'audit failure'); END",
+  ).run();
+  try {
+    await expect(handleApi(await request("test", reversed, "one", id, method), env)).rejects.toThrow(/audit failure/);
+  } finally {
+    await env.DB.prepare("DROP TRIGGER fail_log").run();
+  }
+  expect(await counts()).toEqual(before);
+  if (id) {
+    expect(await env.DB.prepare("SELECT winningTeam FROM matches").first()).toEqual({ winningTeam: "A" });
+    expect(await env.DB.prepare("SELECT teamAPoints FROM match_sets").first()).toEqual({ teamAPoints: 21 });
+    expect(await env.DB.prepare("SELECT postRating FROM rating_snapshots WHERE playerId='a'").first()).toEqual({
+      postRating: 1516,
+    });
+    expect((await send("original")).status).toBe(200);
+  } else {
+    await saved(await send("test", reversed));
+  }
+});
+
+it("does not save a match when a rating insert fails", async () => {
+  await env.DB.prepare(
+    "CREATE TRIGGER fail_elo BEFORE INSERT ON rating_snapshots BEGIN SELECT RAISE(ABORT,'elo failure'); END",
+  ).run();
+  try {
+    await expect(handleApi(await request("lost"), env)).rejects.toThrow(/elo failure/);
+  } finally {
+    await env.DB.prepare("DROP TRIGGER fail_elo").run();
+  }
+  expect(await counts()).toEqual({ games: 0, ratings: 0, logs: 0 });
+  await saved(await send("lost"));
 });

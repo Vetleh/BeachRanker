@@ -10,10 +10,8 @@ import {
 } from "./auth";
 import {
   countActivePlayers,
-  createMatch,
   createPlayer,
   createUser,
-  deleteMatch,
   findPlayerByUserId,
   findMatchIdByIdempotencyKey,
   findUserByEmail,
@@ -21,7 +19,6 @@ import {
   listPlayers,
   updatePlayer,
   updateUserPassword,
-  updateMatch,
   addAuditLog,
   listAuditLog,
   revokeUserSessions,
@@ -36,7 +33,7 @@ import {
   getMatchesForPlayer,
   getPlayerInsights,
   getRankings,
-  recalculateRatings,
+  recordMatchChange,
 } from "./ratingService";
 import {
   deriveWinnerFromSets,
@@ -278,9 +275,7 @@ async function addMatch({ request, env }: RouteContext) {
       }
     }
 
-    const matchId = await createMatch(env.DB, input, winningTeam, user.id);
-    await recalculateRatings(env.DB);
-    await addAuditLog(env.DB, { actorUserId: user.id, action: "CREATE", entityType: "MATCH", entityId: matchId });
+    const matchId = await recordMatchChange(env.DB, user.id, { action: "CREATE", input, winningTeam });
     const match = (await listMatches(env.DB)).find((candidate) => candidate.id === matchId);
     if (!match) {
       throw new ApiError(500, "Could not load saved match");
@@ -305,12 +300,7 @@ async function correctMatch({ request, env, params }: RouteContext) {
   const winningTeam = deriveWinnerFromSets(input.sets);
   const matchId = requireString(params.id, "id");
   return withRatingWriteLock(env.DB, async () => {
-    const updated = await updateMatch(env.DB, matchId, input, winningTeam);
-    if (!updated) {
-      throw new ApiError(404, "Match not found");
-    }
-    await recalculateRatings(env.DB);
-    await addAuditLog(env.DB, { actorUserId: user.id, action: "UPDATE", entityType: "MATCH", entityId: matchId });
+    await recordMatchChange(env.DB, user.id, { action: "UPDATE", id: matchId, input, winningTeam });
     const match = (await listMatches(env.DB)).find((candidate) => candidate.id === matchId);
     if (!match) {
       throw new ApiError(404, "Match not found");
@@ -323,12 +313,7 @@ async function removeMatch({ request, env, params }: RouteContext) {
   const user = requireAdmin(await getAuthUser(request, env));
   const matchId = requireString(params.id, "id");
   return withRatingWriteLock(env.DB, async () => {
-    const deleted = await deleteMatch(env.DB, matchId);
-    if (!deleted) {
-      throw new ApiError(404, "Match not found");
-    }
-    await recalculateRatings(env.DB);
-    await addAuditLog(env.DB, { actorUserId: user.id, action: "DELETE", entityType: "MATCH", entityId: matchId });
+    await recordMatchChange(env.DB, user.id, { action: "DELETE", id: matchId });
     return noContent();
   });
 }

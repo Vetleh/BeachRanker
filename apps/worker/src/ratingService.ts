@@ -4,18 +4,37 @@ import {
   listSetsForMatches,
   listSnapshots,
   snapshotsForMatches,
-  replaceAllSnapshots,
+  prepareMatchInsert,
+  prepareMatchDelete,
+  prepareMatchUpdate,
+  prepareAuditLog,
+  snapshotStatements,
 } from "./db";
 import type { D1Database } from "./env";
 import { calculateElo, STARTING_RATING } from "./elo";
-import type { MatchRow, MatchSet, PlayerGender, RatingSnapshot } from "./types";
+import { ApiError } from "./http";
+import type { MatchInput, TeamSide, MatchRow, MatchSet, PlayerGender, RatingSnapshot } from "./types";
 
 export async function recalculateRatings(db: D1Database) {
   const [matches, players] = await Promise.all([listMatches(db), listPlayers(db)]);
+  await db.batch(snapshotStatements(db, replay(matches.reverse(), players)));
+}
+
+type ReplayRow = Omit<
+  MatchRow,
+  | "enteredByUserId"
+  | "enteredByDisplayName"
+  | "teamAPlayer1Name"
+  | "teamAPlayer2Name"
+  | "teamBPlayer1Name"
+  | "teamBPlayer2Name"
+>;
+type Roster = Awaited<ReturnType<typeof listPlayers>>;
+function replay(matches: ReplayRow[], players: Roster) {
   const ratings = new Map(players.map((player) => [player.id, player.initialRating]));
   const snapshots: RatingSnapshot[] = [];
 
-  for (const match of [...matches].reverse()) {
+  for (const match of matches) {
     if (!isRatedMatch(match)) {
       continue;
     }
@@ -38,7 +57,62 @@ export async function recalculateRatings(db: D1Database) {
     results.forEach((result) => ratings.set(result.playerId, result.postRating));
   }
 
-  await replaceAllSnapshots(db, snapshots);
+  return snapshots;
+}
+
+type Change =
+  | { action: "DELETE"; id: string }
+  | ({ input: MatchInput; winningTeam: TeamSide } & ({ action: "CREATE" } | { action: "UPDATE"; id: string }));
+
+function compareOrder(a: ReplayRow, b: ReplayRow) {
+  return a.playedAt.localeCompare(b.playedAt) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+}
+
+// Called under the rating write lock. Project the post-edit match order before
+// executing anything so score, receipt, Elo and audit all commit in one D1 batch.
+export async function recordMatchChange(db: D1Database, actorUserId: string, change: Change) {
+  const [history, players] = await Promise.all([listMatches(db), listPlayers(db)]);
+  const original = change.action === "CREATE" ? undefined : history.find((row) => row.id === change.id);
+  if (change.action !== "CREATE" && !original) throw new ApiError(404, "Match not found");
+  const insert =
+    change.action === "CREATE"
+      ? await prepareMatchInsert(db, change.input, change.winningTeam, actorUserId)
+      : undefined;
+  const matchId = change.action === "CREATE" ? insert!.matchId : change.id;
+  const statements =
+    change.action === "CREATE"
+      ? insert!.statements
+      : change.action === "UPDATE"
+        ? prepareMatchUpdate(db, change.id, change.input, change.winningTeam)
+        : [prepareMatchDelete(db, change.id)];
+  const ordered: ReplayRow[] = history.filter((row) => row.id !== matchId);
+  if (change.action !== "DELETE") {
+    const { input, winningTeam } = change;
+    const [a, b, c, d] = [...input.teamAPlayerIds, ...input.teamBPlayerIds];
+    const gender = (id: string) => players.find((p) => p.id === id)!.gender;
+    ordered.push({
+      id: matchId,
+      playedAt: input.playedAt,
+      createdAt: insert?.createdAt ?? original!.createdAt,
+      winningTeam,
+      isRanked: input.isRanked === false ? 0 : 1,
+      isTiebreak: input.sets.length === 3 ? 1 : 0,
+      teamAPlayer1Id: a,
+      teamAPlayer2Id: b,
+      teamBPlayer1Id: c,
+      teamBPlayer2Id: d,
+      teamAPlayer1Gender: gender(a),
+      teamAPlayer2Gender: gender(b),
+      teamBPlayer1Gender: gender(c),
+      teamBPlayer2Gender: gender(d),
+    });
+  }
+  await db.batch([
+    ...statements,
+    ...snapshotStatements(db, replay(ordered.sort(compareOrder), players)),
+    prepareAuditLog(db, { actorUserId, action: change.action, entityType: "MATCH", entityId: matchId }),
+  ]);
+  return matchId;
 }
 
 export async function getRankings(db: D1Database) {
@@ -237,7 +311,7 @@ function formatMatchPlayer(player: { id: string; name: string; deltaFor: RatingS
   };
 }
 
-function isRatedMatch(match: MatchRow) {
+function isRatedMatch(match: ReplayRow) {
   if (match.isRanked === 0) {
     return false;
   }
