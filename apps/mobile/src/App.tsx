@@ -1,3 +1,5 @@
+import { uuid } from "expo-modules-core";
+import * as SecureStore from "expo-secure-store";
 import { NavigationContainer, useNavigation } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -16,6 +18,8 @@ import {
   View,
 } from "react-native";
 import {
+  createMatchSubmitter,
+  SubmissionStorageError,
   type Match,
   type MatchPayload,
   type MatchSet,
@@ -606,8 +610,17 @@ function MatchEditorScreen({ route }: NativeStackScreenProps<MatchesStackParamLi
   return <MatchForm editingMatch={matches.find((match) => match.id === route.params.matchId)} />;
 }
 
+const submitNewMatch = createMatchSubmitter({
+  slot: (signature) => `beachranker.pending.${uuid.v5(signature, uuid.namespace.url)}`,
+  newKey: uuid.v4,
+  get: SecureStore.getItemAsync,
+  set: SecureStore.setItemAsync,
+  remove: SecureStore.deleteItemAsync,
+});
+
 function MatchForm({ editingMatch }: { editingMatch?: Match }) {
-  const { api } = useAuthContext();
+  const { api, user } = useAuthContext();
+  const submitting = useRef(false);
   const { players, refreshAfterMatchChange } = useDataContext();
   const { t } = useLocaleContext();
   const navigation = useNavigation();
@@ -639,6 +652,7 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
   }
 
   async function submit() {
+    if (!user || submitting.current) return;
     if (selected.some((id) => !id) || new Set(selected).size !== 4) {
       Alert.alert(t("selectFourUnique"));
       return;
@@ -660,17 +674,25 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
       isTiebreak: sets.length >= 3,
       isRanked: countsForRanking,
     };
+    submitting.current = true;
     setBusy(true);
     try {
       if (editingMatch) {
         await api.updateMatch(editingMatch.id, payload);
       } else {
-        await api.createMatch(payload);
+        await submitNewMatch(user.id, payload, api.createMatch);
       }
     } catch (error) {
-      Alert.alert(t("couldNotSaveMatch"), error instanceof Error ? error.message : t("requestFailed"));
+      const message =
+        error instanceof SubmissionStorageError
+          ? t("submissionStorageFailed")
+          : error instanceof Error
+            ? error.message
+            : t("requestFailed");
+      Alert.alert(t("couldNotSaveMatch"), message);
       return;
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
 
@@ -756,7 +778,7 @@ function MatchForm({ editingMatch }: { editingMatch?: Match }) {
       <PrimaryButton
         label={busy ? t("saving") : editingMatch ? t("saveCorrection") : t("saveMatch")}
         disabled={busy}
-        onPress={submit}
+        onPress={() => void submit()}
       />
     </Screen>
   );

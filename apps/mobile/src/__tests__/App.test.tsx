@@ -1,7 +1,19 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import type { Match, Ranking } from "@beach-ranker/api-client";
+import * as SecureStore from "expo-secure-store";
 import App from "../App";
+
+const mockStorage = new Map<string, string>();
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockStorage.set(key, value);
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockStorage.delete(key);
+  }),
+}));
 
 const player: Ranking = {
   id: "a",
@@ -68,6 +80,10 @@ jest.mock(
   () => ({ ...jest.requireActual("../../../../packages/domain/src/matchRules"), INITIAL_RATING_OPTIONS: [1500] }),
   { virtual: true },
 );
+// Jest resolves CommonJS while the shared client exposes only its ESM entry point.
+jest.mock("@beach-ranker/api-client", () => jest.requireActual("../../../../packages/api-client/src/matchSubmission"), {
+  virtual: true,
+});
 jest.mock(
   "react-native-safe-area-context",
   () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
@@ -109,6 +125,8 @@ it("shows win rate and latest Elo change, distinguishing unplayed from zero", as
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStorage.clear();
+  mockUser.id = "user-1";
   mockUser.role = "PLAYER";
   mockApi.matches.mockReset().mockResolvedValue({ matches: [], hasMore: false });
 });
@@ -196,6 +214,74 @@ async function enterSetScores() {
   }
 }
 
+it("reuses a pending submission key from SecureStore only for that user until success", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    mockApi.createMatch.mockRejectedValueOnce(new Error("offline"));
+    await selectMixedTeams();
+    await enterSetScores();
+    await fireEvent.press(screen.getByText("Lagre kamp"));
+    expect(alert).toHaveBeenCalledWith("Kunne ikke lagre kampen", "offline");
+    const key = mockApi.createMatch.mock.calls[0][1];
+    expect(key).toMatch(/^[a-zA-Z0-9-]{1,128}$/);
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(expect.stringMatching(/^[\w.-]+$/), key);
+    await screen.unmount();
+    for (const user of ["user-2", "user-1", "user-1"]) {
+      mockUser.id = user;
+      await selectMixedTeams();
+      await enterSetScores();
+      await fireEvent.press(screen.getByText("Lagre kamp"));
+      await screen.unmount();
+    }
+    const calls = mockApi.createMatch.mock.calls;
+    expect(calls[1][1]).not.toBe(key);
+    expect(calls[2]).toEqual(calls[0]);
+    expect(calls[3][1]).not.toBe(key);
+    expect(mockStorage.size).toBe(0);
+  } finally {
+    alert.mockRestore();
+  }
+});
+
+it("disables repeat taps while a submission is pending", async () => {
+  await selectMixedTeams();
+  await enterSetScores();
+  let complete!: () => void;
+  mockApi.createMatch.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      complete = resolve;
+    }),
+  );
+  await fireEvent.press(screen.getByText("Lagre kamp"));
+  await fireEvent.press(screen.getByText("Lagrer..."));
+  expect(mockApi.createMatch).toHaveBeenCalledTimes(1);
+  expect(mockStorage.size).toBe(1);
+  await act(async () => complete());
+  expect(mockStorage.size).toBe(0);
+});
+
+it("does not reuse a confirmed submission key if SecureStore deletion fails", async () => {
+  jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error("busy"));
+  for (let i = 0; i < 2; i++) {
+    await selectMixedTeams();
+    await enterSetScores();
+    await fireEvent.press(screen.getByText("Lagre kamp"));
+    await screen.unmount();
+  }
+  const [first, second] = mockApi.createMatch.mock.calls;
+  expect(second[1]).not.toBe(first[1]);
+});
+
+it("persists the submission key before dispatching a create request", async () => {
+  await selectMixedTeams();
+  await enterSetScores();
+  jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error("No storage"));
+  await fireEvent.press(screen.getByText("Lagre kamp"));
+  expect(mockApi.createMatch).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Lagre kamp"));
+  expect(mockApi.createMatch).toHaveBeenCalledTimes(1);
+});
+
 it("explains why mixed divisions cannot count and submits an unranked match", async () => {
   await selectMixedTeams();
   expect(screen.getByText("Kamper på tvers av divisjoner teller ikke i rangeringen.")).toBeTruthy();
@@ -204,6 +290,7 @@ it("explains why mixed divisions cannot count and submits an unranked match", as
   await fireEvent.press(screen.getByText("Lagre kamp"));
   expect(mockApi.createMatch).toHaveBeenCalledWith(
     expect.objectContaining({ teamAPlayerIds: ["a", "b"], teamBPlayerIds: ["c", "e"], isRanked: false }),
+    expect.any(String),
   );
 });
 
@@ -254,7 +341,7 @@ it("restores the ranking switch when the teams return to a single division", asy
   expect(screen.getByRole("switch", { disabled: false, checked: true })).toBeTruthy();
   await enterSetScores();
   await fireEvent.press(screen.getByText("Lagre kamp"));
-  expect(mockApi.createMatch).toHaveBeenCalledWith(expect.objectContaining({ isRanked: true }));
+  expect(mockApi.createMatch).toHaveBeenCalledWith(expect.objectContaining({ isRanked: true }), expect.any(String));
 });
 
 it("requires an explicit score even for zero after clearing and blurring a field", async () => {

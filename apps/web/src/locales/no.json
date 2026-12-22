@@ -141,6 +141,7 @@
     "selectFourUnique": "Velg fire unike spillere.",
     "scoresNeedWinner": "Settscorene må gi en vinner.",
     "invalidScores": "Spill til 21 og vinn med minst to poeng. Enkeltsett kan også gå til 15. Spill tredje sett bare ved 1–1, til 15.",
+    "submissionStorageFailed": "Kunne ikke klargjøre lagringen. Sjekk at enheten tillater lokal lagring.",
     "saveFailed": "Kunne ikke lagre kampen",
     "mixed": "Spillere fra ulike klasser: Kampen lagres uten å påvirke Elo.",
     "missingDate": "Velg kampdato.",

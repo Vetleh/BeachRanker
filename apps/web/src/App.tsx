@@ -1,4 +1,4 @@
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CalendarPlus, History, LogOut, Shield, Trophy, UserRound, Users, Volleyball } from "lucide-react";
 import { api, type MatchPayload } from "./api";
 import { translate, type Language, type TranslationPath } from "./i18n";
@@ -8,6 +8,7 @@ import { deriveWinner } from "./score";
 import type { Match, Player, PlayerGender, PlayerInsights, Ranking, Role, User } from "./types";
 import { RankingsView, type RankingFilters } from "./features/rankings/RankingsView";
 import { useAppData } from "./useAppData";
+import { createMatchSubmitter, SubmissionStorageError } from "@beach-ranker/api-client";
 import { INITIAL_RATING_OPTIONS, validateMatchSets } from "@beach-ranker/domain";
 import {
   emptySets,
@@ -261,6 +262,7 @@ export function App() {
           ) : (
             <MatchForm
               key={editingMatch?.id ?? "new"}
+              userId={user.id}
               players={players}
               existingMatches={matches}
               editingMatch={editingMatch}
@@ -802,7 +804,16 @@ function TeamLine({ match, side, t }: { match: Match; side: "A" | "B"; t: Transl
   );
 }
 
+const submitNewMatch = createMatchSubmitter({
+  slot: (signature) => `beachranker.pending.${signature}`,
+  newKey: () => crypto.randomUUID(),
+  get: (slot) => window.localStorage.getItem(slot),
+  set: (slot, key) => window.localStorage.setItem(slot, key),
+  remove: (slot) => window.localStorage.removeItem(slot),
+});
+
 function MatchForm({
+  userId,
   players,
   existingMatches,
   editingMatch,
@@ -810,6 +821,7 @@ function MatchForm({
   onCancelEdit,
   onSaved,
 }: {
+  userId: string;
   players: Player[];
   existingMatches: Match[];
   editingMatch: Match | null;
@@ -829,6 +841,7 @@ function MatchForm({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
 
   useEffect(() => {
     if (!editingMatch) {
@@ -882,6 +895,7 @@ function MatchForm({
   }
 
   async function save(addAnother: boolean) {
+    if (submitting.current) return;
     setError("");
     setSuccess("");
 
@@ -916,12 +930,13 @@ function MatchForm({
       isRanked: countsForRanking,
     };
 
+    submitting.current = true;
     setSaving(true);
     try {
       if (editingMatch) {
         await api.updateMatch(editingMatch.id, payload);
       } else {
-        await api.createMatch(payload);
+        await submitNewMatch(userId, payload, api.createMatch);
       }
       if (!editingMatch && addAnother) {
         setTeamAPlayerIds(["", ""]);
@@ -931,8 +946,15 @@ function MatchForm({
       }
       await onSaved(Boolean(!editingMatch && addAnother));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("matchForm.saveFailed"));
+      setError(
+        err instanceof SubmissionStorageError
+          ? t("matchForm.submissionStorageFailed")
+          : err instanceof Error
+            ? err.message
+            : t("matchForm.saveFailed"),
+      );
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }

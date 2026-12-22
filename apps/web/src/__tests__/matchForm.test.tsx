@@ -281,6 +281,72 @@ describe("match player selection", () => {
     expect(teamAPlayer1).toHaveValue("Cara Coast");
   });
 
+  async function openNewMatch() {
+    window.history.replaceState(null, "", "/matches/new");
+    const view = render(<App />);
+    await screen.findByRole("combobox", { name: "Team A player 1" });
+    choosePlayer("Team A player 1", "Alice Anders");
+    choosePlayer("Team A player 2", "Bob Berg");
+    choosePlayer("Team B player 1", "Cara Coast");
+    choosePlayer("Team B player 2", "Dan Dune");
+    for (const set of [1, 2]) {
+      fireEvent.change(screen.getByLabelText(`Set ${set} Team A points`), { target: { value: "21" } });
+      fireEvent.change(screen.getByLabelText(`Set ${set} Team B points`), { target: { value: "18" } });
+    }
+    return view;
+  }
+
+  it("reuses only the same user's pending submission key across reloads, not after success", async () => {
+    const create = vi.mocked(api.createMatch);
+    create.mockRejectedValueOnce(new Error("Connection lost"));
+    const first = await openNewMatch();
+    const save = screen.getByRole("button", { name: "Save match" });
+    fireEvent.click(save);
+    fireEvent.submit(save.closest("form")!);
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
+    const key = create.mock.calls[0][1];
+    expect(key).toMatch(/^[a-zA-Z0-9-]{1,128}$/);
+    expect(window.localStorage.setItem).toHaveBeenCalledWith(expect.any(String), key);
+    first.unmount();
+
+    vi.mocked(api.me).mockResolvedValueOnce({
+      user: { id: "user-2", email: "other@example.org", displayName: "Other", role: "PLAYER", active: true },
+    });
+    const other = await openNewMatch();
+    fireEvent.click(screen.getByRole("button", { name: "Save and add another" }));
+    await screen.findByText(/Ready for another match/);
+    expect(create.mock.calls[1][1]).not.toBe(key);
+    other.unmount();
+
+    const retry = await openNewMatch();
+    fireEvent.change(screen.getByLabelText("Set 1 Team B points"), { target: { value: "17" } });
+    create.mockRejectedValueOnce(new Error("Timed out"));
+    fireEvent.click(screen.getByRole("button", { name: "Save match" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Timed out");
+    expect(create.mock.calls[2][1]).not.toBe(key);
+    fireEvent.change(screen.getByLabelText("Set 1 Team B points"), { target: { value: "18" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and add another" }));
+    await screen.findByText(/Ready for another match/);
+    expect(create.mock.calls[3]).toEqual(create.mock.calls[0]);
+    retry.unmount();
+
+    await openNewMatch();
+    fireEvent.click(screen.getByRole("button", { name: "Save match" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/matches"));
+    expect(create.mock.calls[4][1]).not.toBe(key);
+  });
+
+  it("does not create a match without persisting its submission key", async () => {
+    await openNewMatch();
+    vi.mocked(window.localStorage.setItem).mockImplementationOnce(() => {
+      throw new Error("quota");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save match" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/storage/i);
+    expect(api.createMatch).not.toHaveBeenCalled();
+  });
+
   it("marks a match as tiebreak only when a third set is added", async () => {
     render(<App />);
 

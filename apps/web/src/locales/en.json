@@ -140,6 +140,7 @@
     "selectFourUnique": "Select four unique players.",
     "scoresNeedWinner": "Set scores must produce a winner.",
     "invalidScores": "Play to 21, win by two. A single set can also go to 15. Play a third set only at 1–1, to 15.",
+    "submissionStorageFailed": "Could not prepare the save. Check that local storage is available.",
     "saveFailed": "Could not save match",
     "mixed": "Mixed divisions: this match will be saved without changing Elo.",
     "missingDate": "Choose a match date.",

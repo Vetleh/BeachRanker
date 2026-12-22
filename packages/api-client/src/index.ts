@@ -1,3 +1,4 @@
+export { createMatchSubmitter, SubmissionStorageError } from "./matchSubmission.js";
 export { createBeachRankerApi } from "./client.js";
 export type { ApiClientOptions, ApiRequestOptions, LoginResponse } from "./client.js";
 export type {
