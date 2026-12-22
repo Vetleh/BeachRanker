@@ -84,6 +84,26 @@ it("returns the same match on retry, rejects changed input, and permits another 
   expect(await saved(await send("rematch"))).not.toBe(id);
   expect(await counts()).toEqual({ games: 3, ratings: 12, logs: 3 });
 });
+it("honors a receipt after deactivation without accepting new games for inactive players", async () => {
+  const id = await saved(await send("before"));
+  await env.DB.prepare("UPDATE players SET active = 0 WHERE id = 'a'").run();
+  try {
+    const retry = await send("before");
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ match: { id } });
+    expect((await send("before", reversed)).status).toBe(409);
+    expect((await send("before", match, "two")).status).toBe(400);
+    expect((await send("new")).status).toBe(400);
+    expect((await send("")).status).toBe(400);
+    expect(await counts()).toEqual({ games: 1, ratings: 4, logs: 1 });
+    expect((await send("", match, "one", id, "DELETE")).status).toBe(204);
+    expect((await send("before")).status).toBe(409);
+    expect(await counts()).toEqual({ games: 0, ratings: 0, logs: 2 });
+  } finally {
+    await env.DB.prepare("UPDATE players SET active = 1 WHERE id = 'a'").run();
+  }
+});
+
 it("never resurrects a deleted match on a late retry", async () => {
   const id = await saved(await send("gone"));
   expect((await send("", match, "one", id, "DELETE")).status).toBe(204);

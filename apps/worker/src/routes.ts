@@ -285,7 +285,6 @@ async function addMatch({ request, env }: RouteContext) {
   const user = requireAuth(await getAuthUser(request, env));
   const input = parseMatch(await readJson(request));
   validateUniquePlayers(input.teamAPlayerIds, input.teamBPlayerIds);
-  await assertPlayersExist(env, [...input.teamAPlayerIds, ...input.teamBPlayerIds]);
   const winningTeam = deriveWinnerFromSets(input.sets, input.isRanked);
   const idempotencyKey = request.headers.get("idempotency-key")?.trim() || undefined;
   if (idempotencyKey && idempotencyKey.length > 128) {
@@ -300,6 +299,8 @@ async function addMatch({ request, env }: RouteContext) {
       }
     }
 
+    // A retry acknowledges a past result, even if the roster has since changed.
+    await assertPlayersExist(env, [...input.teamAPlayerIds, ...input.teamBPlayerIds]);
     const matchId = await recordMatchChange(env.DB, user.id, { action: "CREATE", input, winningTeam });
     const match = await findMatch(env.DB, matchId);
     if (!match) {
