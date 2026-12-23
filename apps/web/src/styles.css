@@ -187,7 +187,12 @@ button:disabled {
 
 .session {
   order: 1;
+  gap: 8px;
   min-width: 0;
+}
+
+.session > .icon-button:not(:last-child) {
+  flex-shrink: 0;
 }
 
 .language-select {
@@ -266,6 +271,8 @@ button:not(:disabled, .player-link):hover {
   .icon-button span {
     display: none;
   }
+}
+@media (max-width: 1024px) {
   .tab {
     padding-inline: 8px;
   }
@@ -1150,7 +1157,7 @@ select {
     gap: 6px;
   }
   .session {
-    gap: 0;
+    gap: 6px;
     flex-shrink: 0;
   }
   .session > .icon-button {
