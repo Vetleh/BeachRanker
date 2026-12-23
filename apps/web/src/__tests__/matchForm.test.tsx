@@ -632,6 +632,14 @@ describe("match player selection", () => {
     return view;
   }
 
+  it("announces the current winner alongside the scores and clears it for an unfinished set", async () => {
+    await openNewMatch();
+    const scores = within(screen.getByRole("group", { name: "Scores" }));
+    expect(scores.getByRole("status")).toHaveTextContent("Current winner: Team A");
+    fireEvent.change(scores.getByLabelText("Set 2 Team A points"), { target: { value: "" } });
+    expect(scores.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("restores a partial draft across tabs and reloads only for its author until discarded", async () => {
     window.history.replaceState(null, "", "/matches/new");
     const first = render(<App />);

@@ -32,7 +32,7 @@ export function QuickLog({
   }
 
   return (
-    <div className="quick-log">
+    <>
       <button
         type="button"
         ref={toggle}
@@ -43,7 +43,7 @@ export function QuickLog({
         {t("quickLog.title")} <span aria-hidden="true">{open ? "−" : "+"}</span>
       </button>
       {open && (
-        <>
+        <div className="quick-log">
           <p id={helpId}>{t("quickLog.help")}</p>
           <label>
             {t("quickLog.description")}
@@ -66,8 +66,8 @@ export function QuickLog({
           <button type="button" className="secondary-button" disabled={disabled || !text.trim()} onClick={preview}>
             {t("quickLog.preview")}
           </button>
-        </>
+        </div>
       )}
-    </div>
+    </>
   );
 }

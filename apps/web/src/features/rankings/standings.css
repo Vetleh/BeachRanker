@@ -3,56 +3,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.standings-heading {
-  background: #095553 url("./court.svg") right bottom / auto 100% no-repeat;
-  color: white;
-  min-height: 136px;
-  border-radius: 15px 15px 0 0;
-  display: flex;
-  align-items: center;
-  gap: 36px;
-  padding: 24px 32px;
-}
-
-.standings-heading h2 {
-  margin: 0;
-  font-size: clamp(24px, 2.5vw, 32px);
-  letter-spacing: -0.035em;
-}
-
-.standings-heading p {
-  margin: 5px 0 0;
-  color: #cbede6;
-}
-
-.ranking-switch {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 12px;
-  background: #003738b8;
-  border: 1px solid #ffffff42;
-}
-
-.ranking-switch button {
-  background: transparent;
-  color: white;
-  min-height: 44px;
-  border-radius: 9px;
-  padding: 0 17px;
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.ranking-switch button[aria-pressed="true"] {
-  color: #093f3b;
-  background: #fff;
-}
-
-.ranking-switch button:focus-visible {
-  outline-color: #ffce7a;
-}
-
 .standings-tools,
 .sort-picker {
   display: flex;
@@ -263,9 +213,6 @@
 }
 
 @media (max-width: 960px) {
-  .standings-heading {
-    background-size: 52% auto;
-  }
   .standings-table .position {
     width: 64px;
     padding-left: 12px;
@@ -280,21 +227,6 @@
 }
 
 @media (max-width: 760px) {
-  .standings-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 16px;
-    gap: 12px;
-    background-size: 335px auto;
-    background-position: right -12px bottom;
-  }
-  .standings-heading p {
-    font-size: 14px;
-  }
-  .ranking-switch button {
-    padding: 0 12px;
-    font-size: 14px;
-  }
   .standings-tools {
     padding: 12px;
     gap: 8px;
@@ -384,9 +316,6 @@
 }
 
 @media (max-width: 370px) {
-  .standings-heading {
-    background-size: 260px auto;
-  }
   .standings-tools {
     padding-inline: 8px;
   }

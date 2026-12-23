@@ -160,6 +160,7 @@
     "instructions": "Enter scores for each completed set",
     "cancelEdit": "Cancel edit",
     "playedOn": "Played on",
+    "scores": "Scores",
     "teamA": "Team A",
     "teamB": "Team B",
     "teamAPlayer": "Team A player {number}",

@@ -51,7 +51,7 @@ export function RankingsView({
 
   return (
     <section className="surface standings">
-      <div className="standings-heading">
+      <div className="court-heading">
         <div>
           <h2>{title}</h2>
           <p role="status">
@@ -60,7 +60,7 @@ export function RankingsView({
               : t(rankedCount === 1 ? "rankings.single" : "rankings.subtitle", { count: rankedCount })}
           </p>
         </div>
-        <div className="ranking-switch" role="group" aria-label={t("rankings.switchLabel")}>
+        <div className="court-switch" role="group" aria-label={t("rankings.switchLabel")}>
           {(["MEN", "WOMEN"] as const).map((division) => (
             <button
               type="button"

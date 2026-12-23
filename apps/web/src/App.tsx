@@ -1001,204 +1001,216 @@ function MatchForm({
 
   return (
     <section className="surface match-entry">
-      <div className="section-heading">
+      <div className="court-heading">
         <div>
           <h2>{editingMatch ? t("matchForm.correctTitle") : t("matchForm.addTitle")}</h2>
-          <p>{winner ? t("matchForm.winner", { team: winner }) : t("matchForm.instructions")}</p>
+          <p>{t("matchForm.instructions")}</p>
         </div>
-        {!editingMatch && fields && (
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => {
-              updateFields(null);
-              setError("");
-              setSuccess("");
-            }}
-          >
-            {t("matchForm.discardDraft")}
-          </button>
-        )}
-        {editingMatch && (
-          <button type="button" onClick={onCancelEdit}>
-            {t("matchForm.cancelEdit")}
-          </button>
-        )}
-      </div>
-      {!editingMatch && window.location.hash.startsWith("#review=") && (
-        <ExternalDraft
-          key={window.location.hash}
-          id={window.location.hash.slice(8)}
-          players={players}
-          t={t}
-          disabled={saving}
-          onPreview={({ playedOn, ...draft }) => {
-            if (fields && !window.confirm(t("assistant.chatReplace"))) return false;
-            updateFields({ ...draft, playedAt: playedOn });
-            setError("");
-            setSuccess("");
-            return true;
-          }}
-        />
-      )}
-      {!editingMatch && (
-        <QuickLog
-          t={t}
-          players={players}
-          viewerPlayerId={viewerPlayerId}
-          disabled={saving}
-          onPreview={(draft) => {
-            updateFields({
-              playedAt: draft.playedOn,
-              teamAPlayerIds: draft.teamAPlayerIds,
-              teamBPlayerIds: draft.teamBPlayerIds,
-              sets: draft.sets,
-              isRanked: draft.isRanked,
-            });
-            setError("");
-            setSuccess("");
-          }}
-        />
-      )}
-      <form className="match-form" onSubmit={submit} noValidate>
-        <label>
-          {t("matchForm.playedOn")}
-          <input value={playedAt} onChange={(event) => updateFields({ playedAt: event.target.value })} type="date" />
-        </label>
-        <div className="team-grid">
-          <fieldset>
-            <legend>{t("matchForm.teamA")}</legend>
-            {[0, 1].map((index) => (
-              <PlayerSearchSelect
-                key={index}
-                label={t("matchForm.teamAPlayer", { number: index + 1 })}
-                players={activePlayers}
-                selectedPlayerIds={selectedPlayerIds}
-                t={t}
-                value={teamAPlayerIds[index]}
-                onChange={(playerId) => setPlayer("A", index, playerId)}
-              />
-            ))}
-          </fieldset>
-          <fieldset>
-            <legend>{t("matchForm.teamB")}</legend>
-            {[0, 1].map((index) => (
-              <PlayerSearchSelect
-                key={index}
-                label={t("matchForm.teamBPlayer", { number: index + 1 })}
-                players={activePlayers}
-                selectedPlayerIds={selectedPlayerIds}
-                t={t}
-                value={teamBPlayerIds[index]}
-                onChange={(playerId) => setPlayer("B", index, playerId)}
-              />
-            ))}
-          </fieldset>
-        </div>
-        <div className="score-grid">
-          <div className="score-row score-heading" aria-hidden="true">
-            <span />
-            <span>{t("matchForm.teamA")}</span>
-            <span>{t("matchForm.teamB")}</span>
-          </div>
-          {sets.map((set, index) => (
-            <div className="score-row" key={index}>
-              <span>{t("matchForm.set", { number: index + 1 })}</span>
-              <input
-                type="number"
-                min="0"
-                value={set.teamAPoints}
-                max="100"
-                inputMode="numeric"
-                placeholder="–"
-                onChange={(event) => updateSet(index, "teamAPoints", event.target.value)}
-                aria-label={t("matchForm.teamAPoints", { number: index + 1 })}
-              />
-              <input
-                type="number"
-                min="0"
-                value={set.teamBPoints}
-                max="100"
-                inputMode="numeric"
-                placeholder="–"
-                onChange={(event) => updateSet(index, "teamBPoints", event.target.value)}
-                aria-label={t("matchForm.teamBPoints", { number: index + 1 })}
-              />
-            </div>
-          ))}
-          <div className="inline-actions">
-            <button
-              type="button"
-              disabled={sets.length >= 3}
-              onClick={() => updateFields({ sets: [...sets, { teamAPoints: "", teamBPoints: "" }] })}
-            >
-              {t("matchForm.addSet")}
-            </button>
-            <button type="button" onClick={() => updateFields({ sets: sets.slice(0, -1) })} disabled={sets.length <= 1}>
-              {t("matchForm.removeSet")}
-            </button>
-          </div>
-        </div>
-        {rotation && (
-          <div className="inline-actions">
-            <button type="button" disabled={saving} onClick={() => updateFields(rotation)}>
-              {t("matchForm.rotatePartners")}
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => updateFields({ teamAPlayerIds: ["", ""], teamBPlayerIds: ["", ""], isRanked: true })}
-            >
-              {t("matchForm.clearTeams")}
-            </button>
-          </div>
-        )}
-        {duplicateMatch && (
-          <p className="form-warning" role="status">
-            {t("matchForm.duplicateWarning")}
-          </p>
-        )}
-        {mixed && (
-          <p className="form-warning" role="status">
-            {t("matchForm.mixed")}
-          </p>
-        )}
-        <div className="ranking-toggle" role="group" aria-label={t("matchForm.countForRanking")}>
+        <div className="court-switch" role="group" aria-label={t("matchForm.countForRanking")}>
           <button
             disabled={mixed}
-            className={countsForRanking ? "active" : ""}
             type="button"
             aria-pressed={countsForRanking}
             onClick={() => updateFields({ isRanked: true })}
           >
             {t("matchForm.ranked")}
           </button>
-          <button
-            className={!countsForRanking ? "active" : ""}
-            type="button"
-            aria-pressed={!countsForRanking}
-            onClick={() => updateFields({ isRanked: false })}
-          >
+          <button type="button" aria-pressed={!countsForRanking} onClick={() => updateFields({ isRanked: false })}>
             {t("matchForm.unranked")}
           </button>
         </div>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
+      </div>
+      <div className="match-body">
+        {!editingMatch && window.location.hash.startsWith("#review=") && (
+          <ExternalDraft
+            key={window.location.hash}
+            id={window.location.hash.slice(8)}
+            players={players}
+            t={t}
+            disabled={saving}
+            onPreview={({ playedOn, ...draft }) => {
+              if (fields && !window.confirm(t("assistant.chatReplace"))) return false;
+              updateFields({ ...draft, playedAt: playedOn });
+              setError("");
+              setSuccess("");
+              return true;
+            }}
+          />
         )}
-        {success && <p className="form-success">{success}</p>}
-        <div className="form-actions">
-          <button className="primary-button" type="submit" disabled={saving}>
-            {saving ? t("matchForm.saving") : editingMatch ? t("matchForm.saveCorrection") : t("matchForm.saveMatch")}
-          </button>
-          {!editingMatch && (
-            <button className="secondary-button" type="button" disabled={saving} onClick={() => void save(true)}>
-              {t("matchForm.saveAndKeepTeams")}
-            </button>
+        <form className="match-form" onSubmit={submit} noValidate>
+          <div className="match-tools">
+            <label>
+              {t("matchForm.playedOn")}
+              <input
+                value={playedAt}
+                onChange={(event) => updateFields({ playedAt: event.target.value })}
+                type="date"
+              />
+            </label>
+            {!editingMatch && (
+              <QuickLog
+                t={t}
+                players={players}
+                viewerPlayerId={viewerPlayerId}
+                disabled={saving}
+                onPreview={(draft) => {
+                  updateFields({
+                    playedAt: draft.playedOn,
+                    teamAPlayerIds: draft.teamAPlayerIds,
+                    teamBPlayerIds: draft.teamBPlayerIds,
+                    sets: draft.sets,
+                    isRanked: draft.isRanked,
+                  });
+                  setError("");
+                  setSuccess("");
+                }}
+              />
+            )}
+          </div>
+          <div className="match-lineup">
+            <div className="team-grid">
+              <fieldset>
+                <legend>{t("matchForm.teamA")}</legend>
+                {[0, 1].map((index) => (
+                  <PlayerSearchSelect
+                    key={index}
+                    label={t("matchForm.teamAPlayer", { number: index + 1 })}
+                    players={activePlayers}
+                    selectedPlayerIds={selectedPlayerIds}
+                    t={t}
+                    value={teamAPlayerIds[index]}
+                    onChange={(playerId) => setPlayer("A", index, playerId)}
+                  />
+                ))}
+              </fieldset>
+              <fieldset>
+                <legend>{t("matchForm.teamB")}</legend>
+                {[0, 1].map((index) => (
+                  <PlayerSearchSelect
+                    key={index}
+                    label={t("matchForm.teamBPlayer", { number: index + 1 })}
+                    players={activePlayers}
+                    selectedPlayerIds={selectedPlayerIds}
+                    t={t}
+                    value={teamBPlayerIds[index]}
+                    onChange={(playerId) => setPlayer("B", index, playerId)}
+                  />
+                ))}
+              </fieldset>
+            </div>
+            <div className="score-grid" role="group" aria-label={t("matchForm.scores")}>
+              <div className="score-row score-heading" aria-hidden="true">
+                <span>{t("matchForm.scores")}</span>
+                <span>{t("matchForm.teamA")}</span>
+                <span>{t("matchForm.teamB")}</span>
+              </div>
+              {sets.map((set, index) => (
+                <div className="score-row" key={index}>
+                  <span>{t("matchForm.set", { number: index + 1 })}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={set.teamAPoints}
+                    max="100"
+                    inputMode="numeric"
+                    placeholder="–"
+                    onChange={(event) => updateSet(index, "teamAPoints", event.target.value)}
+                    aria-label={t("matchForm.teamAPoints", { number: index + 1 })}
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    value={set.teamBPoints}
+                    max="100"
+                    inputMode="numeric"
+                    placeholder="–"
+                    onChange={(event) => updateSet(index, "teamBPoints", event.target.value)}
+                    aria-label={t("matchForm.teamBPoints", { number: index + 1 })}
+                  />
+                </div>
+              ))}
+              <div className="inline-actions">
+                <button
+                  type="button"
+                  disabled={sets.length >= 3}
+                  onClick={() => updateFields({ sets: [...sets, { teamAPoints: "", teamBPoints: "" }] })}
+                >
+                  {t("matchForm.addSet")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateFields({ sets: sets.slice(0, -1) })}
+                  disabled={sets.length <= 1}
+                >
+                  {t("matchForm.removeSet")}
+                </button>
+              </div>
+              <p role="status" className="form-success">
+                {winner && t("matchForm.winner", { team: winner })}
+              </p>
+            </div>
+            {rotation && (
+              <div className="inline-actions">
+                <button type="button" disabled={saving} onClick={() => updateFields(rotation)}>
+                  {t("matchForm.rotatePartners")}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => updateFields({ teamAPlayerIds: ["", ""], teamBPlayerIds: ["", ""], isRanked: true })}
+                >
+                  {t("matchForm.clearTeams")}
+                </button>
+              </div>
+            )}
+          </div>
+          {duplicateMatch && (
+            <p className="form-warning" role="status">
+              {t("matchForm.duplicateWarning")}
+            </p>
           )}
-        </div>
-      </form>
+          {mixed && (
+            <p className="form-warning" role="status">
+              {t("matchForm.mixed")}
+            </p>
+          )}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          {success && <p className="form-success">{success}</p>}
+          <div className="form-actions">
+            <button className="primary-button" type="submit" disabled={saving}>
+              {saving ? t("matchForm.saving") : editingMatch ? t("matchForm.saveCorrection") : t("matchForm.saveMatch")}
+            </button>
+            {!editingMatch && (
+              <button className="secondary-button" type="button" disabled={saving} onClick={() => void save(true)}>
+                {t("matchForm.saveAndKeepTeams")}
+              </button>
+            )}
+            {!editingMatch && fields && (
+              <button
+                className="link-button"
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  updateFields(null);
+                  setError("");
+                  setSuccess("");
+                }}
+              >
+                {t("matchForm.discardDraft")}
+              </button>
+            )}
+            {editingMatch && (
+              <button className="link-button" type="button" onClick={onCancelEdit}>
+                {t("matchForm.cancelEdit")}
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
     </section>
   );
 }
